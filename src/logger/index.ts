@@ -2,6 +2,7 @@ import { createLogger, format, transports } from 'winston';
 
 import { formatLog } from '@/utils/logging.js';
 
+/* eslint-disable @typescript-eslint/no-unsafe-class-instance-assignment -- Winston types its transports as interfaces extending `TransportStream`, not as subclasses */
 export const logger = createLogger({
   transports: [
     new transports.Console({
@@ -47,3 +48,4 @@ export const logger = createLogger({
     }),
   ],
 });
+/* eslint-enable @typescript-eslint/no-unsafe-class-instance-assignment -- see above */
