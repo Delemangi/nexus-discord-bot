@@ -33,8 +33,8 @@ const client = new SapphireClient({
   partials: [Partials.Message, Partials.Reaction],
 });
 
-client.once(Events.ClientReady, () => {
-  logger.info(`✅ Bot logged in as ${client.user?.tag}`);
+client.once(Events.ClientReady, (readyClient) => {
+  logger.info(`✅ Bot logged in as ${readyClient.user.tag}`);
   startReminderScheduler(client);
 });
 
