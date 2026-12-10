@@ -1,6 +1,6 @@
 {
   "dependencies": {
-    "@sapphire/framework": "^5.5.1",
+    "@sapphire/framework": "^6.0.0",
     "@sapphire/plugin-subcommands": "^7.0.1",
     "chrono-node": "^2.10.3",
     "discord.js": "^14.28.1",
