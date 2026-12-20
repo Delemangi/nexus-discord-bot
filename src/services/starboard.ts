@@ -16,6 +16,7 @@ import { STAR_EMOJI } from '@/constants/starboard.js';
 import { db } from '@/db/index.js';
 import { guildConfig, starboardMessages } from '@/db/schema.js';
 import { logger } from '@/logger/index.js';
+import { truncateText } from '@/utils/messages.js';
 
 // Messages being processed, so that reactions arriving at the same time cannot
 // post the same message twice. A reaction that arrives meanwhile is recorded
@@ -63,22 +64,11 @@ const buildContent = (message: Message, starCount: number) => {
   const quote = message.content
     ? `> ${message.content.replaceAll('\n', '\n> ')}`
     : '';
-  const content = [header, quote].filter(Boolean).join('\n');
-
-  if (content.length <= MAX_MESSAGE_LENGTH) {
-    return content;
-  }
-
-  // Cut the quoted content (quote prefixes included) to fit, without leaving
-  // half of a surrogate pair at the end.
-  let truncated = content.slice(0, MAX_MESSAGE_LENGTH - 1);
-  const lastCode = truncated.codePointAt(truncated.length - 1) ?? 0;
-
-  if (lastCode >= 0xd8_00 && lastCode <= 0xdb_ff) {
-    truncated = truncated.slice(0, -1);
-  }
-
-  return `${truncated}…`;
+  // Cut the quoted content (quote prefixes included) to fit.
+  return truncateText(
+    [header, quote].filter(Boolean).join('\n'),
+    MAX_MESSAGE_LENGTH,
+  );
 };
 
 type StarboardEntryUpdate = {
@@ -112,7 +102,8 @@ const updateEntry = async ({
   try {
     starboardMessage = await channel.messages.fetch(starboardMessageId);
   } catch (error) {
-    // The post was deleted, or lives in a previous starboard channel.
+    // The post was deleted (by a moderator, whose removal should stick) or
+    // lives in a previous starboard channel: nothing to update.
     if (isDiscordError(error, RESTJSONErrorCodes.UnknownMessage)) return;
 
     throw error;

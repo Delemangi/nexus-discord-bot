@@ -16,6 +16,7 @@ import {
 } from 'discord.js';
 
 import { MAX_MESSAGE_LENGTH } from '@/constants/discord.js';
+import { joinWithinLimit } from '@/utils/messages.js';
 
 // Turns an enum member name such as `AllMembers` into `All Members`.
 const formatEnum = (names: Record<number, string>, value: number) =>
@@ -205,14 +206,10 @@ export class StatisticsCommand extends Command {
       );
     }
 
-    const content = lines.join('\n');
-
     await interaction.editReply({
       allowedMentions: { parse: [] },
-      content:
-        content.length > MAX_MESSAGE_LENGTH
-          ? `${content.slice(0, MAX_MESSAGE_LENGTH - 1)}…`
-          : content,
+      // Cut on a line boundary so no mention, timestamp or emoji is split.
+      content: joinWithinLimit(lines, '\n', MAX_MESSAGE_LENGTH - 20),
     });
   }
 

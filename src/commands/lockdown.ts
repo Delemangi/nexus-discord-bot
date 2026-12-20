@@ -460,7 +460,31 @@ export class LockdownCommand extends Subcommand {
       }),
     );
 
-    const failedCount = results.filter((r) => r.status === 'rejected').length;
+    const failedChannelIds = channelPlans
+      .filter((_, index) => results[index]?.status === 'rejected')
+      .map(({ channel }) => channel.id);
+    const failedCount = failedChannelIds.length;
+
+    // Channels that could not be locked were left unchanged, so they have
+    // nothing to restore; forgetting them keeps deactivation from failing on
+    // the same channels again.
+    if (failedCount > 0) {
+      try {
+        db.delete(lockdownOverwrites)
+          .where(
+            and(
+              eq(lockdownOverwrites.guildId, guild.id),
+              inArray(lockdownOverwrites.channelId, failedChannelIds),
+            ),
+          )
+          .run();
+      } catch (error) {
+        logger.error(
+          'Failed to forget overwrites of unlocked channels:',
+          error,
+        );
+      }
+    }
 
     await interaction.editReply({
       content:

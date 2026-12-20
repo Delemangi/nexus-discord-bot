@@ -1,13 +1,21 @@
 import { type Client, time, TimestampStyles } from 'discord.js';
 import { eq, lte } from 'drizzle-orm';
 
+import { MAX_MESSAGE_LENGTH } from '@/constants/discord.js';
 import { CHECK_INTERVAL, LATE_THRESHOLD } from '@/constants/reminder.js';
+import { truncateText } from '@/utils/messages.js';
 
 import { db } from '../db/index.js';
 import { type Reminder, reminders } from '../db/schema.js';
 import { logger } from '../logger/index.js';
 
-const quote = (text: string) => `> ${text.replaceAll('\n', '\n> ')}`;
+// Builds the reminder message, cutting the quoted text so the whole message,
+// prefix and notes included, fits within Discord's limit.
+const buildContent = (prefix: string, text: string, notes: string) =>
+  `${prefix}${truncateText(
+    `> ${text.replaceAll('\n', '\n> ')}`,
+    MAX_MESSAGE_LENGTH - prefix.length - notes.length,
+  )}${notes}`;
 
 const deliverReminder = async (client: Client, reminder: Reminder) => {
   // Reminders that come due while the bot is offline are sent late; say so.
@@ -23,7 +31,11 @@ const deliverReminder = async (client: Client, reminder: Reminder) => {
       if (channel?.isSendable()) {
         await channel.send({
           allowedMentions: { users: [reminder.userId] },
-          content: `🔔 <@${reminder.userId}> Reminder:\n${quote(reminder.message)}${late}`,
+          content: buildContent(
+            `🔔 <@${reminder.userId}> Reminder:\n`,
+            reminder.message,
+            late,
+          ),
         });
 
         return;
@@ -44,7 +56,11 @@ const deliverReminder = async (client: Client, reminder: Reminder) => {
   const user = await client.users.fetch(reminder.userId);
 
   await user.send({
-    content: `🔔 Reminder:\n${quote(reminder.message)}${late}${fallback}`,
+    content: buildContent(
+      '🔔 Reminder:\n',
+      reminder.message,
+      `${late}${fallback}`,
+    ),
   });
 };
 
