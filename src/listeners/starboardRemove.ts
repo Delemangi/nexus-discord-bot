@@ -5,7 +5,7 @@ import {
   type PartialMessageReaction,
 } from 'discord.js';
 
-import { handleStarReaction } from '@/services/starboard.js';
+import { isStarReaction, updateStarboard } from '@/services/starboard.js';
 
 export class StarboardRemoveListener extends Listener {
   constructor(context: Listener.LoaderContext, options: Listener.Options) {
@@ -16,6 +16,8 @@ export class StarboardRemoveListener extends Listener {
   }
 
   async run(reaction: MessageReaction | PartialMessageReaction) {
-    await handleStarReaction(reaction, false);
+    if (!isStarReaction(reaction)) return;
+
+    await updateStarboard(reaction.message, false);
   }
 }

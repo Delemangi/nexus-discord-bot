@@ -39,9 +39,12 @@ const processReminders = async (client: Client) => {
 
 // Each run is scheduled only after the previous one finishes, so a slow run
 // can never overlap the next one and send the same reminder twice.
+// The returned function stops the scheduler and resolves once any run in
+// progress has finished, so shutdown never interrupts a reminder mid-send.
 export const startReminderScheduler = (client: Client) => {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
+  let currentRun: Promise<void> = Promise.resolve();
 
   const tick = async () => {
     try {
@@ -52,15 +55,16 @@ export const startReminderScheduler = (client: Client) => {
 
     if (!stopped) {
       timer = setTimeout(() => {
-        void tick();
+        currentRun = tick();
       }, CHECK_INTERVAL);
     }
   };
 
-  void tick();
+  currentRun = tick();
 
-  return () => {
+  return async () => {
     stopped = true;
     clearTimeout(timer);
+    await currentRun;
   };
 };

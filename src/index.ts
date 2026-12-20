@@ -42,7 +42,7 @@ const client = new SapphireClient({
   partials: [Partials.Message, Partials.Reaction],
 });
 
-const stopHandlers: Array<() => void> = [];
+const stopHandlers: Array<() => Promise<void>> = [];
 
 client.once(Events.ClientReady, (readyClient) => {
   logger.info(`✅ Bot logged in as ${readyClient.user.tag}`);
@@ -52,9 +52,7 @@ client.once(Events.ClientReady, (readyClient) => {
 const shutdown = async (signal: string) => {
   logger.info(`Received ${signal}, shutting down`);
 
-  for (const stop of stopHandlers) {
-    stop();
-  }
+  await Promise.all(stopHandlers.map(async (stop) => stop()));
 
   await client.destroy();
   closeDatabase();

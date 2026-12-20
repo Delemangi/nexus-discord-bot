@@ -2,11 +2,12 @@ import {
   hyperlink,
   type Message,
   type MessageReaction,
+  type PartialMessage,
   type PartialMessageReaction,
 } from 'discord.js';
 import { and, eq } from 'drizzle-orm';
 
-import { MAX_QUOTE_LENGTH, STAR_EMOJI } from '@/constants/starboard.js';
+import { MAX_MESSAGE_LENGTH, STAR_EMOJI } from '@/constants/starboard.js';
 import { db } from '@/db/index.js';
 import { guildConfig, starboardMessages } from '@/db/schema.js';
 import { logger } from '@/logger/index.js';
@@ -25,20 +26,42 @@ const countStars = async (message: Message) => {
     return 0;
   }
 
-  const users = await reaction.users.fetch();
+  // Reaction users are returned in ascending ID order, so asking for the first
+  // user after (author ID - 1) tells whether the author reacted, without
+  // paging through every user.
+  const users = await reaction.users.fetch({
+    after: String(BigInt(message.author.id) - 1n),
+    limit: 1,
+  });
 
   return users.has(message.author.id) ? reaction.count - 1 : reaction.count;
 };
 
+export const isStarReaction = (
+  reaction: MessageReaction | PartialMessageReaction,
+) => reaction.emoji.name === STAR_EMOJI;
+
 const buildContent = (message: Message, starCount: number) => {
   const header = `${STAR_EMOJI} **${starCount}** | ${message.author.toString()} in <#${message.channelId}> (${hyperlink('jump', message.url)})`;
-  const text =
-    message.content.length > MAX_QUOTE_LENGTH
-      ? `${message.content.slice(0, MAX_QUOTE_LENGTH - 1)}…`
-      : message.content;
-  const quote = text ? `> ${text.replaceAll('\n', '\n> ')}` : '';
+  const quote = message.content
+    ? `> ${message.content.replaceAll('\n', '\n> ')}`
+    : '';
+  const content = [header, quote].filter(Boolean).join('\n');
 
-  return [header, quote].filter(Boolean).join('\n');
+  if (content.length <= MAX_MESSAGE_LENGTH) {
+    return content;
+  }
+
+  // Cut the quoted content (quote prefixes included) to fit, without leaving
+  // half of a surrogate pair at the end.
+  let truncated = content.slice(0, MAX_MESSAGE_LENGTH - 1);
+  const lastCode = truncated.codePointAt(truncated.length - 1) ?? 0;
+
+  if (lastCode >= 0xd8_00 && lastCode <= 0xdb_ff) {
+    truncated = truncated.slice(0, -1);
+  }
+
+  return `${truncated}…`;
 };
 
 type StarboardEntryUpdate = {
@@ -92,16 +115,31 @@ const createEntry = async (
     files: message.attachments.map((attachment) => attachment.url),
   });
 
-  db.insert(starboardMessages)
-    .values({
-      guildId: message.guildId,
-      originalChannelId: message.channelId,
-      originalMessageId: message.id,
-      starboardMessageId: starboardMessage.id,
-      starCount,
-    })
-    .onConflictDoNothing()
-    .run();
+  let inserted = false;
+
+  try {
+    const result = db
+      .insert(starboardMessages)
+      .values({
+        guildId: message.guildId,
+        originalChannelId: message.channelId,
+        originalMessageId: message.id,
+        starboardMessageId: starboardMessage.id,
+        starCount,
+      })
+      .onConflictDoNothing()
+      .run();
+
+    inserted = result.changes > 0;
+  } finally {
+    // Without a row the post would be orphaned and the next star would post
+    // the message again, so remove it.
+    if (!inserted) {
+      await starboardMessage.delete();
+    }
+  }
+
+  if (!inserted) return;
 
   logger.info(
     `Created starboard entry for message ${message.id} in guild ${message.guildId}`,
@@ -110,20 +148,20 @@ const createEntry = async (
 
 type StarboardSync = {
   canCreate: boolean;
-  reaction: MessageReaction | PartialMessageReaction;
   starboardChannelId: string;
+  target: Message | PartialMessage;
   threshold: number;
 };
 
 const syncStarboard = async ({
   canCreate,
-  reaction,
   starboardChannelId,
+  target,
   threshold,
 }: StarboardSync) => {
   // Fetching the message also refreshes its reactions, which covers partials
   // and reactions removed down to zero.
-  const message = await reaction.message.fetch();
+  const message = await target.fetch();
 
   if (!message.inGuild()) return;
 
@@ -161,27 +199,27 @@ const syncStarboard = async ({
 
 // Creates the starboard post once the threshold is reached (only when
 // `canCreate` is set) and keeps the star count of an existing post up to date.
-export const handleStarReaction = async (
-  reaction: MessageReaction | PartialMessageReaction,
+export const updateStarboard = async (
+  target: Message | PartialMessage,
   canCreate: boolean,
 ): Promise<void> => {
-  if (reaction.emoji.name !== STAR_EMOJI || !reaction.message.inGuild()) {
+  if (!target.inGuild()) {
     return;
   }
 
   const config = db
     .select()
     .from(guildConfig)
-    .where(eq(guildConfig.guildId, reaction.message.guildId))
+    .where(eq(guildConfig.guildId, target.guildId))
     .get();
 
   if (!config?.starboardChannelId) return;
 
   const { starboardChannelId, starboardThreshold } = config;
 
-  if (reaction.message.channelId === starboardChannelId) return;
+  if (target.channelId === starboardChannelId) return;
 
-  const messageId = reaction.message.id;
+  const messageId = target.id;
 
   if (pendingMessageIds.has(messageId)) {
     rerunMessageIds.set(
@@ -197,8 +235,8 @@ export const handleStarReaction = async (
     // Preserve the fallback for explicitly null values stored in the database.
     await syncStarboard({
       canCreate,
-      reaction,
       starboardChannelId,
+      target,
       threshold: starboardThreshold ?? 3,
     });
   } catch (error) {
@@ -212,5 +250,5 @@ export const handleStarReaction = async (
   if (rerunCanCreate === undefined) return;
 
   rerunMessageIds.delete(messageId);
-  await handleStarReaction(reaction, rerunCanCreate);
+  await updateStarboard(target, rerunCanCreate);
 };
