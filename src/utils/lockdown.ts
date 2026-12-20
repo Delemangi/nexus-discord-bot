@@ -33,13 +33,112 @@ export const lockdownReason = ({
   return `Lockdown ${type} by ${username} (${userId}) ${reasonText}`;
 };
 
+// A saved overwrite with no permissions marks one that did not exist before the
+// lockdown; restoring it means removing the overwrite.
+export const isEmptySavedOverwrite = ({
+  allow,
+  deny,
+}: {
+  allow: string;
+  deny: string;
+}) => allow === '0' && deny === '0';
+
+type LockdownChannel = NonThreadGuildBasedChannel & {
+  type: AllowedLockdownChannelType;
+};
+
+const toOverwriteRow = ({
+  allow = 0n,
+  channel,
+  deny = 0n,
+  overwriteId,
+  overwriteType,
+}: {
+  allow?: bigint | undefined;
+  channel: LockdownChannel;
+  deny?: bigint | undefined;
+  overwriteId: string;
+  overwriteType: OverwriteType;
+}): NewLockdownOverwrite => ({
+  allow: allow.toString(),
+  channelId: channel.id,
+  deny: deny.toString(),
+  guildId: channel.guildId,
+  overwriteId,
+  overwriteType,
+});
+
+// Excluded roles keep every locked permission they had before, even when the
+// permission came from @everyone and not from an overwrite of their own, so
+// the @everyone deny does not lock them out. Their original overwrite (or its
+// absence) is saved so it can be restored.
+const planExcludedRoles = ({
+  channel,
+  excludedRoles,
+  guild,
+  toDeny,
+}: {
+  channel: LockdownChannel;
+  excludedRoles: Set<string>;
+  guild: Guild;
+  toDeny: Array<keyof typeof PermissionFlagsBits>;
+}) => {
+  const overwriteRows: NewLockdownOverwrite[] = [];
+  const newOverwrites: OverwriteData[] = [];
+
+  for (const roleId of excludedRoles) {
+    if (roleId === guild.roles.everyone.id) continue;
+
+    const existing = channel.permissionOverwrites.cache.get(roleId);
+    const before = guild.roles.cache.has(roleId)
+      ? channel.permissionsFor(roleId)
+      : null;
+    const kept = toDeny.filter(
+      (permission) => before?.has(permission, false) === true,
+    );
+
+    if (kept.length === 0) {
+      // Nothing to keep: leave the role's overwrite, if any, as it is.
+      if (existing !== undefined) {
+        newOverwrites.push({
+          allow: existing.allow,
+          deny: existing.deny,
+          id: roleId,
+          type: existing.type,
+        });
+      }
+
+      continue;
+    }
+
+    overwriteRows.push(
+      toOverwriteRow({
+        allow: existing?.allow.bitfield,
+        channel,
+        deny: existing?.deny.bitfield,
+        overwriteId: roleId,
+        overwriteType: OverwriteType.Role,
+      }),
+    );
+
+    newOverwrites.push({
+      allow: new PermissionsBitField(existing?.allow.bitfield).add(kept),
+      deny: new PermissionsBitField(existing?.deny.bitfield).remove(kept),
+      id: roleId,
+      type: OverwriteType.Role,
+    });
+  }
+
+  return { newOverwrites, overwriteRows };
+};
+
 export const buildLockdownChannelPlan = ({
   channel,
   excludedRoles,
   guild,
   lockdownType,
 }: {
-  channel: NonThreadGuildBasedChannel & { type: AllowedLockdownChannelType };
+  channel: LockdownChannel;
   excludedRoles: Set<string>;
   guild: Guild;
   lockdownType: LockdownType;
@@ -53,29 +152,25 @@ export const buildLockdownChannelPlan = ({
   const toDeny = permissions.filter(([, v]) => v === false).map(([k]) => k);
   const toNeutral = permissions.filter(([, v]) => v === null).map(([k]) => k);
 
-  const overwriteRows: NewLockdownOverwrite[] = [];
-  const newOverwrites: OverwriteData[] = [];
+  const excluded = planExcludedRoles({ channel, excludedRoles, guild, toDeny });
+  const overwriteRows: NewLockdownOverwrite[] = [...excluded.overwriteRows];
+  const newOverwrites: OverwriteData[] = [...excluded.newOverwrites];
 
   for (const overwrite of channel.permissionOverwrites.cache.values()) {
-    if (excludedRoles.has(overwrite.id)) {
-      newOverwrites.push({
-        allow: overwrite.allow,
-        deny: overwrite.deny,
-        id: overwrite.id,
-        type: overwrite.type,
-      });
-
+    // Excluded roles are handled above.
+    if (excludedRoles.has(overwrite.id) && overwrite.id !== everyoneId) {
       continue;
     }
 
-    overwriteRows.push({
-      allow: overwrite.allow.bitfield.toString(),
-      channelId: channel.id,
-      deny: overwrite.deny.bitfield.toString(),
-      guildId: guild.id,
-      overwriteId: overwrite.id,
-      overwriteType: overwrite.type,
-    });
+    overwriteRows.push(
+      toOverwriteRow({
+        allow: overwrite.allow.bitfield,
+        channel,
+        deny: overwrite.deny.bitfield,
+        overwriteId: overwrite.id,
+        overwriteType: overwrite.type,
+      }),
+    );
 
     const allow = new PermissionsBitField(overwrite.allow.bitfield);
     const deny = new PermissionsBitField(overwrite.deny.bitfield);
@@ -93,14 +188,13 @@ export const buildLockdownChannelPlan = ({
   }
 
   if (!channel.permissionOverwrites.cache.has(everyoneId)) {
-    overwriteRows.push({
-      allow: '0',
-      channelId: channel.id,
-      deny: '0',
-      guildId: guild.id,
-      overwriteId: everyoneId,
-      overwriteType: OverwriteType.Role,
-    });
+    overwriteRows.push(
+      toOverwriteRow({
+        channel,
+        overwriteId: everyoneId,
+        overwriteType: OverwriteType.Role,
+      }),
+    );
 
     newOverwrites.push({
       allow: new PermissionsBitField().add(toAllow),

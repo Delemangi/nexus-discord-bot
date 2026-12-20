@@ -3,13 +3,24 @@ import {
   ChannelType,
   type ChatInputCommandInteraction,
   type Guild,
+  GuildExplicitContentFilter,
+  GuildMFALevel,
+  GuildNSFWLevel,
   GuildPremiumTier,
+  GuildVerificationLevel,
   InteractionContextType,
   PermissionFlagsBits,
   time,
   TimestampStyles,
   userMention,
 } from 'discord.js';
+
+import { MAX_MESSAGE_LENGTH } from '@/constants/discord.js';
+import { joinWithinLimit } from '@/utils/messages.js';
+
+// Turns an enum member name such as `AllMembers` into `All Members`.
+const formatEnum = (names: Record<number, string>, value: number) =>
+  names[value]?.replaceAll(/(?<=[a-z])(?=[A-Z])/gu, ' ') ?? String(value);
 
 const countChannelsByType = (guild: Guild) => {
   const channels = guild.channels.cache;
@@ -144,8 +155,8 @@ export class StatisticsCommand extends Command {
       '**General**',
       `Owner: ${userMention(fetchedGuild.ownerId)}`,
       `Created: ${time(fetchedGuild.createdAt, TimestampStyles.RelativeTime)}`,
-      `Verification Level: ${fetchedGuild.verificationLevel}`,
-      `Explicit Content Filter: ${fetchedGuild.explicitContentFilter}`,
+      `Verification Level: ${formatEnum(GuildVerificationLevel, fetchedGuild.verificationLevel)}`,
+      `Explicit Content Filter: ${formatEnum(GuildExplicitContentFilter, fetchedGuild.explicitContentFilter)}`,
       '',
       '**Members**',
       `Members: ${fetchedGuild.memberCount.toLocaleString()} / ${fetchedGuild.maximumMembers?.toLocaleString() ?? 'Unknown'}`,
@@ -154,7 +165,6 @@ export class StatisticsCommand extends Command {
       '**Boosts**',
       `Boosts: ${fetchedGuild.premiumSubscriptionCount ?? 0}`,
       `Level: ${formatBoostTier(fetchedGuild.premiumTier)}`,
-      `Boosters: ${fetchedGuild.members.cache.filter((m) => m.premiumSince !== null).size}`,
       '',
       `**Channels (${totalChannels} / ${maxChannels})**`,
       `Text: ${channelCounts.text}`,
@@ -183,8 +193,8 @@ export class StatisticsCommand extends Command {
       `Vanity URL: ${fetchedGuild.vanityURLCode ?? 'None'}`,
       `Description: ${fetchedGuild.description ?? 'None'}`,
       `Preferred Locale: ${fetchedGuild.preferredLocale}`,
-      `NSFW Level: ${fetchedGuild.nsfwLevel}`,
-      `MFA Level: ${fetchedGuild.mfaLevel}`,
+      `NSFW Level: ${formatEnum(GuildNSFWLevel, fetchedGuild.nsfwLevel)}`,
+      `MFA Level: ${formatEnum(GuildMFALevel, fetchedGuild.mfaLevel)}`,
     ];
 
     const features = fetchedGuild.features;
@@ -198,7 +208,8 @@ export class StatisticsCommand extends Command {
 
     await interaction.editReply({
       allowedMentions: { parse: [] },
-      content: lines.join('\n'),
+      // Cut on a line boundary so no mention, timestamp or emoji is split.
+      content: joinWithinLimit(lines, '\n', MAX_MESSAGE_LENGTH - 20),
     });
   }
 

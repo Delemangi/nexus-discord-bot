@@ -1,16 +1,22 @@
 import {
+  DiscordAPIError,
+  type GuildTextBasedChannel,
+  HTTPError,
   hyperlink,
   type Message,
   type MessageReaction,
   type PartialMessage,
   type PartialMessageReaction,
+  RESTJSONErrorCodes,
 } from 'discord.js';
 import { and, eq } from 'drizzle-orm';
 
-import { MAX_MESSAGE_LENGTH, STAR_EMOJI } from '@/constants/starboard.js';
+import { MAX_MESSAGE_LENGTH } from '@/constants/discord.js';
+import { STAR_EMOJI } from '@/constants/starboard.js';
 import { db } from '@/db/index.js';
 import { guildConfig, starboardMessages } from '@/db/schema.js';
 import { logger } from '@/logger/index.js';
+import { truncateText } from '@/utils/messages.js';
 
 // Messages being processed, so that reactions arriving at the same time cannot
 // post the same message twice. A reaction that arrives meanwhile is recorded
@@ -37,6 +43,18 @@ const countStars = async (message: Message) => {
   return users.has(message.author.id) ? reaction.count - 1 : reaction.count;
 };
 
+const isDiscordError = (error: unknown, ...codes: RESTJSONErrorCodes[]) =>
+  error instanceof DiscordAPIError && codes.some((code) => code === error.code);
+
+const isTooLargeError = (error: unknown) =>
+  isDiscordError(error, RESTJSONErrorCodes.RequestEntityTooLarge) ||
+  (error instanceof HTTPError && error.status === 413);
+
+const isNsfwChannel = (channel: GuildTextBasedChannel) =>
+  channel.isThread()
+    ? (channel.parent?.nsfw ?? false)
+    : 'nsfw' in channel && channel.nsfw;
+
 export const isStarReaction = (
   reaction: MessageReaction | PartialMessageReaction,
 ) => reaction.emoji.name === STAR_EMOJI;
@@ -46,22 +64,11 @@ const buildContent = (message: Message, starCount: number) => {
   const quote = message.content
     ? `> ${message.content.replaceAll('\n', '\n> ')}`
     : '';
-  const content = [header, quote].filter(Boolean).join('\n');
-
-  if (content.length <= MAX_MESSAGE_LENGTH) {
-    return content;
-  }
-
-  // Cut the quoted content (quote prefixes included) to fit, without leaving
-  // half of a surrogate pair at the end.
-  let truncated = content.slice(0, MAX_MESSAGE_LENGTH - 1);
-  const lastCode = truncated.codePointAt(truncated.length - 1) ?? 0;
-
-  if (lastCode >= 0xd8_00 && lastCode <= 0xdb_ff) {
-    truncated = truncated.slice(0, -1);
-  }
-
-  return `${truncated}…`;
+  // Cut the quoted content (quote prefixes included) to fit.
+  return truncateText(
+    [header, quote].filter(Boolean).join('\n'),
+    MAX_MESSAGE_LENGTH,
+  );
 };
 
 type StarboardEntryUpdate = {
@@ -90,7 +97,18 @@ const updateEntry = async ({
     return;
   }
 
-  const starboardMessage = await channel.messages.fetch(starboardMessageId);
+  let starboardMessage: Message;
+
+  try {
+    starboardMessage = await channel.messages.fetch(starboardMessageId);
+  } catch (error) {
+    // The post was deleted (by a moderator, whose removal should stick) or
+    // lives in a previous starboard channel: nothing to update.
+    if (isDiscordError(error, RESTJSONErrorCodes.UnknownMessage)) return;
+
+    throw error;
+  }
+
   await starboardMessage.edit({
     allowedMentions: { parse: [] },
     content: buildContent(message, starCount),
@@ -109,11 +127,29 @@ const createEntry = async (
     return;
   }
 
-  const starboardMessage = await channel.send({
-    allowedMentions: { parse: [] },
-    content: buildContent(message, starCount),
-    files: message.attachments.map((attachment) => attachment.url),
-  });
+  // Keep NSFW content out of a starboard channel that is not NSFW.
+  if (isNsfwChannel(message.channel) && !isNsfwChannel(channel)) return;
+
+  const content = buildContent(message, starCount);
+  const files = message.attachments.map((attachment) => attachment.url);
+  let starboardMessage: Message;
+
+  try {
+    starboardMessage = await channel.send({
+      allowedMentions: { parse: [] },
+      content,
+      files,
+    });
+  } catch (error) {
+    // Attachments over the bot's upload limit would otherwise keep the
+    // message off the starboard for good; post it without them instead.
+    if (files.length === 0 || !isTooLargeError(error)) throw error;
+
+    starboardMessage = await channel.send({
+      allowedMentions: { parse: [] },
+      content,
+    });
+  }
 
   let inserted = false;
 

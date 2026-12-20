@@ -28,3 +28,20 @@ export const joinWithinLimit = (
 
   return included === 0 ? note : `${content}${separator}${note}`;
 };
+
+// Cuts text to maxLength characters, ending with an ellipsis, without leaving
+// half of a surrogate pair at the end.
+export const truncateText = (text: string, maxLength: number) => {
+  if (text.length <= maxLength) {
+    return text;
+  }
+
+  let truncated = text.slice(0, Math.max(0, maxLength - 1));
+  const lastCode = truncated.codePointAt(truncated.length - 1) ?? 0;
+
+  if (lastCode >= 0xd8_00 && lastCode <= 0xdb_ff) {
+    truncated = truncated.slice(0, -1);
+  }
+
+  return `${truncated}…`;
+};
