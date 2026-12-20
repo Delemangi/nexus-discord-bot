@@ -6,7 +6,10 @@ import {
 } from '@sapphire/framework';
 import { and, eq } from 'drizzle-orm';
 
-import { buildDeleteButtons } from '@/components/reminder.js';
+import {
+  buildDeleteButtons,
+  deletePromptContent,
+} from '@/components/reminder.js';
 
 import { db } from '../db/index.js';
 import { reminders } from '../db/schema.js';
@@ -60,7 +63,7 @@ export class ReminderDeleteButtonHandler extends InteractionHandler {
         })
       : interaction.update({
           components: buildDeleteButtons(remainingReminders),
-          content: '🗑️ Click a button to delete a reminder:',
+          content: deletePromptContent(remainingReminders.length),
         }));
   }
 }

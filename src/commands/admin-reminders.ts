@@ -11,6 +11,9 @@ import {
 } from 'discord.js';
 import { and, eq } from 'drizzle-orm';
 
+import { MAX_LIST_LENGTH } from '@/constants/reminder.js';
+import { joinWithinLimit } from '@/utils/messages.js';
+
 import { db } from '../db/index.js';
 import { reminders } from '../db/schema.js';
 
@@ -74,13 +77,15 @@ export class AdminRemindersCommand extends Command {
       return;
     }
 
-    const reminderList = userReminders
-      .map((r, i) => {
+    const reminderList = joinWithinLimit(
+      userReminders.map((r, i) => {
         const relative = time(r.remindAt, TimestampStyles.RelativeTime);
         const channelMention = `<#${r.channelId}>`;
         return `**${i + 1}.** ${relative} in ${channelMention}\n> ${r.message}`;
-      })
-      .join('\n\n');
+      }),
+      '\n\n',
+      MAX_LIST_LENGTH,
+    );
 
     await interaction.reply({
       content: `📋 **Reminders for ${user.tag}** (${userReminders.length})\n\n${reminderList}`,

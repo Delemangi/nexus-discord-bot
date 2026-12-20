@@ -3,6 +3,7 @@ import {
   primaryKey,
   sqliteTable,
   text,
+  uniqueIndex,
 } from 'drizzle-orm/sqlite-core';
 
 export const reminders = sqliteTable('reminders', {
@@ -35,17 +36,26 @@ export const guildConfig = sqliteTable('guild_config', {
 export type GuildConfig = typeof guildConfig.$inferSelect;
 export type NewGuildConfig = typeof guildConfig.$inferInsert;
 
-export const starboardMessages = sqliteTable('starboard_messages', {
-  createdAt: integer('created_at', { mode: 'timestamp' })
-    .notNull()
-    .$defaultFn(() => new Date()),
-  guildId: text('guild_id').notNull(),
-  id: integer('id').primaryKey({ autoIncrement: true }),
-  originalChannelId: text('original_channel_id').notNull(),
-  originalMessageId: text('original_message_id').notNull(),
-  starboardMessageId: text('starboard_message_id').notNull(),
-  starCount: integer('star_count').notNull().default(0),
-});
+export const starboardMessages = sqliteTable(
+  'starboard_messages',
+  {
+    createdAt: integer('created_at', { mode: 'timestamp' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    guildId: text('guild_id').notNull(),
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    originalChannelId: text('original_channel_id').notNull(),
+    originalMessageId: text('original_message_id').notNull(),
+    starboardMessageId: text('starboard_message_id').notNull(),
+    starCount: integer('star_count').notNull().default(0),
+  },
+  (table) => [
+    uniqueIndex('starboard_messages_guild_message_unique').on(
+      table.guildId,
+      table.originalMessageId,
+    ),
+  ],
+);
 
 export type NewStarboardMessage = typeof starboardMessages.$inferInsert;
 export type StarboardMessage = typeof starboardMessages.$inferSelect;

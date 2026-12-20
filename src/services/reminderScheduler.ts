@@ -9,27 +9,16 @@ import { reminders } from '../db/schema.js';
 import { logger } from '../logger/index.js';
 
 const processReminders = async (client: Client) => {
-  const now = new Date();
-
   const dueReminders = await db
     .select()
     .from(reminders)
-    .where(lte(reminders.remindAt, now));
+    .where(lte(reminders.remindAt, new Date()));
 
-  const pendingReminders = dueReminders.values();
-
-  const processNextReminder = async (): Promise<void> => {
-    const next = pendingReminders.next();
-
-    if (next.done) return;
-
-    const reminder = next.value;
+  for (const reminder of dueReminders) {
     try {
-      const content = `🔔 Reminder:\n> ${reminder.message}`;
-
       if (reminder.guildId === null) {
         const user = await client.users.fetch(reminder.userId);
-        await user.send({ content });
+        await user.send({ content: `🔔 Reminder:\n> ${reminder.message}` });
       } else {
         const channel = await client.channels.fetch(reminder.channelId);
 
@@ -45,16 +34,37 @@ const processReminders = async (client: Client) => {
     }
 
     await db.delete(reminders).where(eq(reminders.id, reminder.id));
-    await processNextReminder();
-  };
-
-  await processNextReminder();
+  }
 };
 
+// Each run is scheduled only after the previous one finishes, so a slow run
+// can never overlap the next one and send the same reminder twice.
+// The returned function stops the scheduler and resolves once any run in
+// progress has finished, so shutdown never interrupts a reminder mid-send.
 export const startReminderScheduler = (client: Client) => {
-  setInterval(async () => {
-    await processReminders(client);
-  }, CHECK_INTERVAL);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
+  let currentRun: Promise<void> = Promise.resolve();
 
-  void processReminders(client);
+  const tick = async () => {
+    try {
+      await processReminders(client);
+    } catch (error) {
+      logger.error('Failed to process reminders:', error);
+    }
+
+    if (!stopped) {
+      timer = setTimeout(() => {
+        currentRun = tick();
+      }, CHECK_INTERVAL);
+    }
+  };
+
+  currentRun = tick();
+
+  return async () => {
+    stopped = true;
+    clearTimeout(timer);
+    await currentRun;
+  };
 };
