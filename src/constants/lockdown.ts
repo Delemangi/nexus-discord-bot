@@ -36,17 +36,34 @@ export const LOCKDOWN_TYPES = {
 
 export const ALLOWED_LOCKDOWN_CHANNEL_TYPES = [
   ChannelType.GuildText,
+  ChannelType.GuildAnnouncement,
+  ChannelType.GuildForum,
+  ChannelType.GuildMedia,
   ChannelType.GuildVoice,
   ChannelType.GuildStageVoice,
 ] as const satisfies readonly ChannelType[];
 
+// Creating a post in a forum or media channel requires SendMessages, and
+// replying to one requires SendMessagesInThreads.
+const READ_ONLY_POST_CHANNEL = {
+  CreatePublicThreads: false,
+  SendMessages: false,
+  SendMessagesInThreads: false,
+} as const satisfies PermissionOverwriteOptions;
+
 export const LOCKDOWN_PERMISSIONS = {
   [LOCKDOWN_TYPE.NoAccess]: {
+    [ChannelType.GuildAnnouncement]: { ViewChannel: false },
+    [ChannelType.GuildForum]: { ViewChannel: false },
+    [ChannelType.GuildMedia]: { ViewChannel: false },
     [ChannelType.GuildStageVoice]: { ViewChannel: false },
     [ChannelType.GuildText]: { ViewChannel: false },
     [ChannelType.GuildVoice]: { ViewChannel: false },
   },
   [LOCKDOWN_TYPE.ReadOnly]: {
+    [ChannelType.GuildAnnouncement]: READ_ONLY_POST_CHANNEL,
+    [ChannelType.GuildForum]: READ_ONLY_POST_CHANNEL,
+    [ChannelType.GuildMedia]: READ_ONLY_POST_CHANNEL,
     [ChannelType.GuildStageVoice]: {
       Speak: false,
       Stream: false,

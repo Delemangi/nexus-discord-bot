@@ -1,13 +1,18 @@
 import {
+  DiscordAPIError,
+  type GuildTextBasedChannel,
+  HTTPError,
   hyperlink,
   type Message,
   type MessageReaction,
   type PartialMessage,
   type PartialMessageReaction,
+  RESTJSONErrorCodes,
 } from 'discord.js';
 import { and, eq } from 'drizzle-orm';
 
-import { MAX_MESSAGE_LENGTH, STAR_EMOJI } from '@/constants/starboard.js';
+import { MAX_MESSAGE_LENGTH } from '@/constants/discord.js';
+import { STAR_EMOJI } from '@/constants/starboard.js';
 import { db } from '@/db/index.js';
 import { guildConfig, starboardMessages } from '@/db/schema.js';
 import { logger } from '@/logger/index.js';
@@ -36,6 +41,18 @@ const countStars = async (message: Message) => {
 
   return users.has(message.author.id) ? reaction.count - 1 : reaction.count;
 };
+
+const isDiscordError = (error: unknown, ...codes: RESTJSONErrorCodes[]) =>
+  error instanceof DiscordAPIError && codes.some((code) => code === error.code);
+
+const isTooLargeError = (error: unknown) =>
+  isDiscordError(error, RESTJSONErrorCodes.RequestEntityTooLarge) ||
+  (error instanceof HTTPError && error.status === 413);
+
+const isNsfwChannel = (channel: GuildTextBasedChannel) =>
+  channel.isThread()
+    ? (channel.parent?.nsfw ?? false)
+    : 'nsfw' in channel && channel.nsfw;
 
 export const isStarReaction = (
   reaction: MessageReaction | PartialMessageReaction,
@@ -90,7 +107,17 @@ const updateEntry = async ({
     return;
   }
 
-  const starboardMessage = await channel.messages.fetch(starboardMessageId);
+  let starboardMessage: Message;
+
+  try {
+    starboardMessage = await channel.messages.fetch(starboardMessageId);
+  } catch (error) {
+    // The post was deleted, or lives in a previous starboard channel.
+    if (isDiscordError(error, RESTJSONErrorCodes.UnknownMessage)) return;
+
+    throw error;
+  }
+
   await starboardMessage.edit({
     allowedMentions: { parse: [] },
     content: buildContent(message, starCount),
@@ -109,11 +136,29 @@ const createEntry = async (
     return;
   }
 
-  const starboardMessage = await channel.send({
-    allowedMentions: { parse: [] },
-    content: buildContent(message, starCount),
-    files: message.attachments.map((attachment) => attachment.url),
-  });
+  // Keep NSFW content out of a starboard channel that is not NSFW.
+  if (isNsfwChannel(message.channel) && !isNsfwChannel(channel)) return;
+
+  const content = buildContent(message, starCount);
+  const files = message.attachments.map((attachment) => attachment.url);
+  let starboardMessage: Message;
+
+  try {
+    starboardMessage = await channel.send({
+      allowedMentions: { parse: [] },
+      content,
+      files,
+    });
+  } catch (error) {
+    // Attachments over the bot's upload limit would otherwise keep the
+    // message off the starboard for good; post it without them instead.
+    if (files.length === 0 || !isTooLargeError(error)) throw error;
+
+    starboardMessage = await channel.send({
+      allowedMentions: { parse: [] },
+      content,
+    });
+  }
 
   let inserted = false;
 

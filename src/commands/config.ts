@@ -13,6 +13,13 @@ import { eq } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import { guildConfig } from '../db/schema.js';
 
+const STARBOARD_PERMISSIONS = [
+  PermissionFlagsBits.ViewChannel,
+  PermissionFlagsBits.SendMessages,
+  PermissionFlagsBits.AttachFiles,
+  PermissionFlagsBits.ReadMessageHistory,
+];
+
 const configureChannelOption = (option: SlashCommandChannelOption) =>
   option
     .setName('channel')
@@ -57,6 +64,20 @@ export class ConfigCommand extends Subcommand {
     const channel = interaction.options.getChannel('channel', true);
     const { guildId } = interaction;
     if (!guildId) return;
+
+    const me = interaction.guild?.members.me;
+    const missing =
+      me === null || me === undefined || !('permissionsFor' in channel)
+        ? []
+        : channel.permissionsFor(me).missing(STARBOARD_PERMISSIONS);
+
+    if (missing.length > 0) {
+      await interaction.reply({
+        content: `❌ I need these permissions in <#${channel.id}>: ${missing.join(', ')}.`,
+        flags: [MessageFlags.Ephemeral],
+      });
+      return;
+    }
 
     await db
       .insert(guildConfig)

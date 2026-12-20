@@ -1,5 +1,8 @@
 export const CHECK_INTERVAL = 10_000;
 
+// Reminders delivered more than this long after they were due get a note.
+export const LATE_THRESHOLD = 60_000;
+
 // Discord allows at most 5 action rows of 5 buttons each.
 export const MAX_DELETE_BUTTONS = 25;
 

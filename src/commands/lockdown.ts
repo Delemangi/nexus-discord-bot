@@ -30,7 +30,11 @@ import {
 import { db } from '@/db/index.js';
 import { lockdownOverwrites, lockdownSessions } from '@/db/schema.js';
 import { logger } from '@/logger/index.js';
-import { buildLockdownChannelPlan, lockdownReason } from '@/utils/lockdown.js';
+import {
+  buildLockdownChannelPlan,
+  isEmptySavedOverwrite,
+  lockdownReason,
+} from '@/utils/lockdown.js';
 
 export class LockdownCommand extends Subcommand {
   constructor(context: Subcommand.LoaderContext, options: Subcommand.Options) {
@@ -167,7 +171,7 @@ export class LockdownCommand extends Subcommand {
     }
 
     await interaction.reply({
-      content: '🔒 Deactivating lockdown...',
+      content: '🔓 Deactivating lockdown...',
       flags: [MessageFlags.Ephemeral],
     });
 
@@ -187,15 +191,35 @@ export class LockdownCommand extends Subcommand {
             savedOverwrites.some((o) => o.channelId === channel.id),
         )
         .map(async (channel) => {
+          const channelOverwrites = savedOverwrites.filter(
+            (overwrite) => overwrite.channelId === channel.id,
+          );
+          const savedIds = new Set(
+            channelOverwrites.map((overwrite) => overwrite.overwriteId),
+          );
+
+          // Overwrites the lockdown did not save (such as ones added while it
+          // was active) are kept; saved ones are restored, and saved empty ones
+          // mark overwrites that did not exist before and are removed.
           await channel.permissionOverwrites.set(
-            savedOverwrites
-              .filter((overwrite) => overwrite.channelId === channel.id)
-              .map((overwrite) => ({
-                allow: BigInt(overwrite.allow),
-                deny: BigInt(overwrite.deny),
-                id: overwrite.overwriteId,
-                type: overwrite.overwriteType,
-              })),
+            [
+              ...channel.permissionOverwrites.cache
+                .filter((overwrite) => !savedIds.has(overwrite.id))
+                .map((overwrite) => ({
+                  allow: overwrite.allow,
+                  deny: overwrite.deny,
+                  id: overwrite.id,
+                  type: overwrite.type,
+                })),
+              ...channelOverwrites
+                .filter((overwrite) => !isEmptySavedOverwrite(overwrite))
+                .map((overwrite) => ({
+                  allow: BigInt(overwrite.allow),
+                  deny: BigInt(overwrite.deny),
+                  id: overwrite.overwriteId,
+                  type: overwrite.overwriteType,
+                })),
+            ],
             lockdownReason({
               ...(lockdownSession.reason !== null && {
                 reason: lockdownSession.reason,
@@ -346,7 +370,7 @@ export class LockdownCommand extends Subcommand {
     }
 
     await interaction.reply({
-      content: '🔓 Activating lockdown...',
+      content: '🔒 Activating lockdown...',
       flags: [MessageFlags.Ephemeral],
     });
 
@@ -411,7 +435,7 @@ export class LockdownCommand extends Subcommand {
       return false;
     }
 
-    await Promise.allSettled(
+    const results = await Promise.allSettled(
       channelPlans.map(async ({ channel, newOverwrites }) => {
         try {
           await channel.permissionOverwrites.set(
@@ -430,11 +454,20 @@ export class LockdownCommand extends Subcommand {
             `Failed to set overwrites for channel ${channel.id}:`,
             error,
           );
+
+          throw error;
         }
       }),
     );
 
-    await interaction.editReply({ content: '🔒 Lockdown activated.' });
+    const failedCount = results.filter((r) => r.status === 'rejected').length;
+
+    await interaction.editReply({
+      content:
+        failedCount === 0
+          ? '🔒 Lockdown activated.'
+          : `⚠️ Lockdown activated, but ${failedCount} of ${results.length} channel(s) could not be locked. Check the bot's permissions in those channels.`,
+    });
 
     return true;
   }

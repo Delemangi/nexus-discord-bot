@@ -1,12 +1,52 @@
-import type { Client } from 'discord.js';
-
+import { type Client, time, TimestampStyles } from 'discord.js';
 import { eq, lte } from 'drizzle-orm';
 
-import { CHECK_INTERVAL } from '@/constants/reminder.js';
+import { CHECK_INTERVAL, LATE_THRESHOLD } from '@/constants/reminder.js';
 
 import { db } from '../db/index.js';
-import { reminders } from '../db/schema.js';
+import { type Reminder, reminders } from '../db/schema.js';
 import { logger } from '../logger/index.js';
+
+const quote = (text: string) => `> ${text.replaceAll('\n', '\n> ')}`;
+
+const deliverReminder = async (client: Client, reminder: Reminder) => {
+  // Reminders that come due while the bot is offline are sent late; say so.
+  const late =
+    Date.now() - reminder.remindAt.getTime() > LATE_THRESHOLD
+      ? `\n-# Sent late: this was due ${time(reminder.remindAt, TimestampStyles.RelativeTime)}.`
+      : '';
+
+  if (reminder.guildId !== null) {
+    try {
+      const channel = await client.channels.fetch(reminder.channelId);
+
+      if (channel?.isSendable()) {
+        await channel.send({
+          allowedMentions: { users: [reminder.userId] },
+          content: `🔔 <@${reminder.userId}> Reminder:\n${quote(reminder.message)}${late}`,
+        });
+
+        return;
+      }
+    } catch (error) {
+      logger.warn(
+        `Failed to send reminder ${reminder.id} in channel ${reminder.channelId}, falling back to DM:`,
+        error,
+      );
+    }
+  }
+
+  // DM reminders, and channel reminders that can no longer be posted there.
+  const fallback =
+    reminder.guildId === null
+      ? ''
+      : `\n-# Sent here because I couldn't post in <#${reminder.channelId}>.`;
+  const user = await client.users.fetch(reminder.userId);
+
+  await user.send({
+    content: `🔔 Reminder:\n${quote(reminder.message)}${late}${fallback}`,
+  });
+};
 
 const processReminders = async (client: Client) => {
   const dueReminders = await db
@@ -16,19 +56,7 @@ const processReminders = async (client: Client) => {
 
   for (const reminder of dueReminders) {
     try {
-      if (reminder.guildId === null) {
-        const user = await client.users.fetch(reminder.userId);
-        await user.send({ content: `🔔 Reminder:\n> ${reminder.message}` });
-      } else {
-        const channel = await client.channels.fetch(reminder.channelId);
-
-        if (channel?.isSendable()) {
-          await channel.send({
-            allowedMentions: { users: [reminder.userId] },
-            content: `🔔 <@${reminder.userId}> Reminder:\n> ${reminder.message}`,
-          });
-        }
-      }
+      await deliverReminder(client, reminder);
     } catch (error) {
       logger.error(`Failed to send reminder ${reminder.id}:`, error);
     }
