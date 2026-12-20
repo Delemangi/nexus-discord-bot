@@ -7,6 +7,7 @@ import {
 import { randomInt } from 'node:crypto';
 
 import { formatDuration, TIMEOUT_PRESETS } from '@/constants/timeout.js';
+import { logger } from '@/logger/index.js';
 
 export class TimeoutCommand extends Command {
   constructor(context: Command.LoaderContext, options: Command.Options) {
@@ -45,7 +46,17 @@ export class TimeoutCommand extends Command {
     const durationMs = minutes * 60 * 1_000;
     const durationLabel = preset?.label ?? formatDuration(minutes);
 
-    await member.timeout(durationMs, 'Self-requested timeout');
+    try {
+      await member.timeout(durationMs, 'Self-requested timeout');
+    } catch (error) {
+      logger.error(`Failed to timeout ${member.user.tag}:`, error);
+      await interaction.reply({
+        content:
+          '❌ Failed to timeout you. Make sure I have the required permissions.',
+        flags: [MessageFlags.Ephemeral],
+      });
+      return;
+    }
 
     await interaction.reply({
       content: `🔇 You've been timed out for **${durationLabel}**. See you later!`,

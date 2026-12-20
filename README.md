@@ -5,9 +5,10 @@ A Discord bot built with [Sapphire Framework](https://www.sapphirejs.dev/).
 ## Setup
 
 1. Install dependencies: `npm install`
-2. Create `.env` with `TOKEN`
-3. Initialize database: `npx drizzle-kit push`
-4. Run: `npm run dev`
+2. Create `.env` with `TOKEN` (and optionally `TZ`, the timezone used to parse reminder times)
+3. Run: `npm run dev`
+
+The database is created in `data/` and migrated automatically on startup.
 
 ## Commands
 

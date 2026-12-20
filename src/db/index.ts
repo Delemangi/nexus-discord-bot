@@ -9,3 +9,7 @@ const client = new DatabaseSync('data/nexus.db');
 export const db = drizzle({ client });
 
 migrate(db, { migrationsFolder: 'drizzle' });
+
+export const closeDatabase = () => {
+  client.close();
+};

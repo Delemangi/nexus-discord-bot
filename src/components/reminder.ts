@@ -2,11 +2,15 @@ import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 
 import type { Reminder } from '@/db/schema.js';
 
+import { MAX_DELETE_BUTTONS } from '@/constants/reminder.js';
+
 export const buildDeleteButtons = (reminderList: Reminder[]) => {
   const rows: Array<ActionRowBuilder<ButtonBuilder>> = [];
   let currentRow = new ActionRowBuilder<ButtonBuilder>();
 
-  for (const [index, reminder] of reminderList.entries()) {
+  for (const [index, reminder] of reminderList
+    .slice(0, MAX_DELETE_BUTTONS)
+    .entries()) {
     if (currentRow.components.length === 5) {
       rows.push(currentRow);
       currentRow = new ActionRowBuilder<ButtonBuilder>();
@@ -31,3 +35,8 @@ export const buildDeleteButtons = (reminderList: Reminder[]) => {
 
   return rows;
 };
+
+export const deletePromptContent = (total: number) =>
+  total > MAX_DELETE_BUTTONS
+    ? `🗑️ Click a button to delete a reminder (showing the first ${MAX_DELETE_BUTTONS} of ${total}):`
+    : '🗑️ Click a button to delete a reminder:';

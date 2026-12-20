@@ -42,9 +42,9 @@ export const logger = createLogger({
       ),
       handleExceptions: true,
       level: 'debug',
-      options: {
-        flags: 'w',
-      },
+      maxFiles: 5,
+      maxsize: 10 * 1_024 * 1_024,
+      tailable: true,
     }),
   ],
 });

@@ -6,6 +6,7 @@ import {
 } from '@sapphire/framework';
 import { Events, GatewayIntentBits, Partials } from 'discord.js';
 
+import { closeDatabase } from './db/index.js';
 import { logger } from './logger/index.js';
 import { startReminderScheduler } from './services/reminderScheduler.js';
 
@@ -13,6 +14,14 @@ try {
   process.loadEnvFile();
 } catch {
   // .env file is optional
+}
+
+const token = process.env['TOKEN'];
+
+if (!token) {
+  throw new Error(
+    'TOKEN is not set. Add it to the environment or a .env file.',
+  );
 }
 
 ApplicationCommandRegistries.setDefaultBehaviorWhenNotIdentical(
@@ -33,9 +42,31 @@ const client = new SapphireClient({
   partials: [Partials.Message, Partials.Reaction],
 });
 
+const stopHandlers: Array<() => void> = [];
+
 client.once(Events.ClientReady, (readyClient) => {
   logger.info(`✅ Bot logged in as ${readyClient.user.tag}`);
-  startReminderScheduler(client);
+  stopHandlers.push(startReminderScheduler(client));
 });
 
-await client.login(process.env['TOKEN']);
+const shutdown = async (signal: string) => {
+  logger.info(`Received ${signal}, shutting down`);
+
+  for (const stop of stopHandlers) {
+    stop();
+  }
+
+  await client.destroy();
+  closeDatabase();
+
+  // eslint-disable-next-line n/no-process-exit, unicorn/no-process-exit -- the bot is a long-running process that must exit once cleanup is done
+  process.exit(0);
+};
+
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.once(signal, () => {
+    void shutdown(signal);
+  });
+}
+
+await client.login(token);

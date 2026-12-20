@@ -3,7 +3,12 @@ import * as chrono from 'chrono-node';
 import { MessageFlags, time, TimestampStyles } from 'discord.js';
 import { eq } from 'drizzle-orm';
 
-import { buildDeleteButtons } from '@/components/reminder.js';
+import {
+  buildDeleteButtons,
+  deletePromptContent,
+} from '@/components/reminder.js';
+import { MAX_LIST_LENGTH, MAX_REMINDER_LENGTH } from '@/constants/reminder.js';
+import { joinWithinLimit } from '@/utils/messages.js';
 
 import { db } from '../db/index.js';
 import { reminders } from '../db/schema.js';
@@ -91,7 +96,7 @@ export class ReminderCommand extends Subcommand {
 
     await interaction.reply({
       components: buildDeleteButtons(userReminders),
-      content: '🗑️ Click a button to delete a reminder:',
+      content: deletePromptContent(userReminders.length),
       flags: [MessageFlags.Ephemeral],
     });
   }
@@ -111,12 +116,14 @@ export class ReminderCommand extends Subcommand {
       return;
     }
 
-    const reminderList = userReminders
-      .map((r, i) => {
+    const reminderList = joinWithinLimit(
+      userReminders.map((r, i) => {
         const relative = time(r.remindAt, TimestampStyles.RelativeTime);
         return `**${i + 1}.** ${relative} - ${r.message}`;
-      })
-      .join('\n');
+      }),
+      '\n',
+      MAX_LIST_LENGTH,
+    );
 
     await interaction.reply({
       content: `📋 **Your Reminders** (${userReminders.length})\n\n${reminderList}`,
@@ -137,6 +144,7 @@ export class ReminderCommand extends Subcommand {
               option
                 .setName('message')
                 .setDescription('What to remind you about')
+                .setMaxLength(MAX_REMINDER_LENGTH)
                 .setRequired(true),
             )
             .addStringOption((option) =>
