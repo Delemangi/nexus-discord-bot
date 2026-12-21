@@ -1,0 +1,187 @@
+import type { Message } from 'discord.js';
+
+import assert from 'node:assert/strict';
+import { beforeEach, test } from 'node:test';
+
+import { db } from '@/db/index.js';
+import { guildConfig, starboardMessages } from '@/db/schema.js';
+import { updateStarboard } from '@/services/starboard.js';
+
+import { requireTestDatabase } from './helpers.js';
+
+requireTestDatabase();
+
+const AUTHOR_ID = '100000000000000005';
+const THREE_STARS = /^⭐ \*\*3\*\*/u;
+
+type Options = {
+  authorStarred?: boolean;
+  content?: string;
+  nsfw?: boolean;
+  // Simulates another writer storing a row between sending and saving.
+  onSend?: () => void;
+  stars?: number;
+};
+
+// A message in channel `c` of guild `g`, starred `stars` times, and a
+// starboard channel `sb` that records what is posted, edited and deleted.
+const setup = (options: Options = {}) => {
+  const state = {
+    deleted: [] as string[],
+    edits: [] as string[],
+    posts: [] as string[],
+    stars: options.stars ?? 3,
+  };
+  const starboardChannel = {
+    isSendable: () => true,
+    isTextBased: () => true,
+    isThread: () => false,
+    messages: {
+      fetch: () =>
+        Promise.resolve({
+          edit: ({ content }: { content: string }) => {
+            state.edits.push(content);
+            return Promise.resolve();
+          },
+        }),
+    },
+    nsfw: false,
+    send: ({ content }: { content: string }) => {
+      state.posts.push(content);
+      options.onSend?.();
+      const id = `post-${state.posts.length}`;
+
+      return Promise.resolve({
+        delete: () => {
+          state.deleted.push(id);
+          return Promise.resolve();
+        },
+        id,
+      });
+    },
+  };
+  const message = {
+    attachments: [],
+    author: { id: AUTHOR_ID, toString: () => `<@${AUTHOR_ID}>` },
+    channel: { isThread: () => false, nsfw: options.nsfw ?? false },
+    channelId: 'c',
+    content: options.content ?? 'hello',
+    fetch: () => Promise.resolve(message),
+    guild: {
+      channels: { fetch: () => Promise.resolve(starboardChannel) },
+    },
+    guildId: 'g',
+    id: 'm',
+    inGuild: () => true,
+    reactions: {
+      resolve: () =>
+        state.stars === 0
+          ? null
+          : {
+              count: state.stars,
+              users: {
+                fetch: () =>
+                  Promise.resolve(
+                    new Map(options.authorStarred ? [[AUTHOR_ID, {}]] : []),
+                  ),
+              },
+            },
+    },
+    url: 'https://discord.com/channels/g/c/m',
+  };
+
+  return { message: message as unknown as Message, state };
+};
+
+const rows = () => db.select().from(starboardMessages).all();
+
+beforeEach(() => {
+  db.delete(starboardMessages).run();
+  db.delete(guildConfig).run();
+  db.insert(guildConfig)
+    .values({ guildId: 'g', starboardChannelId: 'sb', starboardThreshold: 3 })
+    .run();
+});
+
+test('posts once the threshold is reached, not counting the author', async () => {
+  const below = setup({ authorStarred: true, stars: 3 });
+  await updateStarboard(below.message, true);
+  assert.equal(below.state.posts.length, 0);
+
+  const reached = setup({ authorStarred: true, stars: 4 });
+  await updateStarboard(reached.message, true);
+  assert.equal(reached.state.posts.length, 1);
+  assert.match(reached.state.posts[0] ?? '', THREE_STARS);
+  assert.equal(rows()[0]?.starCount, 3);
+});
+
+test('updates the count of an existing post, down to zero', async () => {
+  const { message, state } = setup({ stars: 3 });
+  await updateStarboard(message, true);
+
+  state.stars = 5;
+  await updateStarboard(message, true);
+  await updateStarboard(message, false);
+  state.stars = 0;
+  await updateStarboard(message, false);
+
+  assert.equal(state.posts.length, 1);
+  assert.deepEqual(
+    state.edits.map((edit) => edit.slice(0, edit.indexOf(' |'))),
+    ['⭐ **5**', '⭐ **0**'],
+  );
+});
+
+test('posts only once for simultaneous reactions', async () => {
+  const { message, state } = setup({ stars: 3 });
+
+  await Promise.all([
+    updateStarboard(message, true),
+    updateStarboard(message, true),
+    updateStarboard(message, true),
+  ]);
+
+  assert.equal(state.posts.length, 1);
+  assert.equal(rows().length, 1);
+});
+
+test('deletes its post when another one was saved first', async () => {
+  const { message, state } = setup({
+    onSend: () => {
+      db.insert(starboardMessages)
+        .values({
+          guildId: 'g',
+          originalChannelId: 'c',
+          originalMessageId: 'm',
+          starboardMessageId: 'other',
+        })
+        .run();
+    },
+  });
+
+  await updateStarboard(message, true);
+
+  assert.deepEqual(state.deleted, ['post-1']);
+  assert.deepEqual(
+    rows().map((row) => row.starboardMessageId),
+    ['other'],
+  );
+});
+
+test('keeps NSFW messages off a starboard that is not NSFW', async () => {
+  const { message, state } = setup({ nsfw: true });
+
+  await updateStarboard(message, true);
+
+  assert.equal(state.posts.length, 0);
+});
+
+test('keeps long multi-line posts within the message limit', async () => {
+  const { message, state } = setup({
+    content: `${'ab\n'.repeat(899)}ab`,
+  });
+
+  await updateStarboard(message, true);
+
+  assert.equal(state.posts[0]?.length, 2_000);
+});

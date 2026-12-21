@@ -32,7 +32,7 @@ import { lockdownOverwrites, lockdownSessions } from '@/db/schema.js';
 import { logger } from '@/logger/index.js';
 import {
   buildLockdownChannelPlan,
-  isEmptySavedOverwrite,
+  buildRestoredOverwrites,
   lockdownReason,
 } from '@/utils/lockdown.js';
 
@@ -191,35 +191,13 @@ export class LockdownCommand extends Subcommand {
             savedOverwrites.some((o) => o.channelId === channel.id),
         )
         .map(async (channel) => {
-          const channelOverwrites = savedOverwrites.filter(
-            (overwrite) => overwrite.channelId === channel.id,
-          );
-          const savedIds = new Set(
-            channelOverwrites.map((overwrite) => overwrite.overwriteId),
-          );
-
-          // Overwrites the lockdown did not save (such as ones added while it
-          // was active) are kept; saved ones are restored, and saved empty ones
-          // mark overwrites that did not exist before and are removed.
           await channel.permissionOverwrites.set(
-            [
-              ...channel.permissionOverwrites.cache
-                .filter((overwrite) => !savedIds.has(overwrite.id))
-                .map((overwrite) => ({
-                  allow: overwrite.allow,
-                  deny: overwrite.deny,
-                  id: overwrite.id,
-                  type: overwrite.type,
-                })),
-              ...channelOverwrites
-                .filter((overwrite) => !isEmptySavedOverwrite(overwrite))
-                .map((overwrite) => ({
-                  allow: BigInt(overwrite.allow),
-                  deny: BigInt(overwrite.deny),
-                  id: overwrite.overwriteId,
-                  type: overwrite.overwriteType,
-                })),
-            ],
+            buildRestoredOverwrites(
+              channel.permissionOverwrites.cache.values(),
+              savedOverwrites.filter(
+                (overwrite) => overwrite.channelId === channel.id,
+              ),
+            ),
             lockdownReason({
               ...(lockdownSession.reason !== null && {
                 reason: lockdownSession.reason,

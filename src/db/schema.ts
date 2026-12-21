@@ -1,3 +1,5 @@
+import type { OverwriteType } from 'discord.js';
+
 import {
   integer,
   primaryKey,
@@ -95,7 +97,7 @@ export const lockdownOverwrites = sqliteTable(
       .notNull()
       .references(() => lockdownSessions.guildId, { onDelete: 'cascade' }),
     overwriteId: text('overwrite_id').notNull(),
-    overwriteType: integer('overwrite_type').notNull(),
+    overwriteType: integer('overwrite_type').$type<OverwriteType>().notNull(),
   },
   (table) => [
     primaryKey({
