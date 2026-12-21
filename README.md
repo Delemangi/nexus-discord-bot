@@ -37,3 +37,6 @@ The database is created in `data/` and migrated automatically on startup.
 - `/config starboard threshold:3` - Set the star threshold (default: 3)
 - `/config starboard disable` - Disable starboard
 - `/config starboard status` - View current starboard settings
+- `/config starboard emoji [emoji]` - Set the starboard emoji (a custom emoji from this server works too; empty for ⭐)
+- `/config starboard ignore channel:#channel` / `unignore` - Keep a channel and its threads off the starboard, or allow it again
+- `/starboard top [by]` - Show the most starred messages or members

@@ -4,8 +4,16 @@ import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 
 import { db } from '@/db/index.js';
-import { guildConfig, starboardMessages } from '@/db/schema.js';
+import {
+  guildConfig,
+  starboardIgnoredChannels,
+  starboardMessages,
+} from '@/db/schema.js';
 import { removeStarboardEntry, updateStarboard } from '@/services/starboard.js';
+import {
+  getTopAuthors,
+  getTopMessages,
+} from '@/services/starboardLeaderboard.js';
 
 import { requireTestDatabase } from './helpers.js';
 
@@ -14,14 +22,21 @@ requireTestDatabase();
 const AUTHOR_ID = '100000000000000005';
 const STICKER_NOTE = /\n-# Sticker: wave$/mu;
 const THREE_STARS = /^⭐ \*\*3\*\*/u;
+const SIX_STARS = /^⭐ \*\*6\*\*/u;
+const CUSTOM_EMOJI = '<:pog:123456789012345678>';
+const CUSTOM_HEADER = /^<:pog:123456789012345678> \*\*3\*\*/u;
 
 type Options = {
   authorStarred?: boolean;
+  channelId?: string;
   content?: string;
   embeds?: Array<{ data: { type: string } }>;
+  emoji?: { id: null | string; name: string };
   nsfw?: boolean;
   // Simulates another writer storing a row between sending and saving.
   onSend?: () => void;
+  // Set for a thread in this channel.
+  parentId?: string;
   stars?: number;
   stickers?: Array<{ name: string }>;
 };
@@ -71,8 +86,12 @@ const setup = (options: Options = {}) => {
   const message = {
     attachments: [],
     author: { id: AUTHOR_ID, toString: () => `<@${AUTHOR_ID}>` },
-    channel: { isThread: () => false, nsfw: options.nsfw ?? false },
-    channelId: 'c',
+    channel: {
+      isThread: () => options.parentId !== undefined,
+      nsfw: options.nsfw ?? false,
+      parentId: options.parentId ?? null,
+    },
+    channelId: options.channelId ?? 'c',
     content: options.content ?? 'hello',
     embeds: options.embeds ?? [],
     fetch: () => Promise.resolve(message),
@@ -83,11 +102,12 @@ const setup = (options: Options = {}) => {
     id: 'm',
     inGuild: () => true,
     reactions: {
-      resolve: () =>
-        state.stars === 0
-          ? null
-          : {
+      cache: {
+        find: (predicate: (reaction: unknown) => boolean) =>
+          [
+            {
               count: state.stars,
+              emoji: options.emoji ?? { id: null, name: '⭐' },
               users: {
                 fetch: () =>
                   Promise.resolve(
@@ -95,6 +115,10 @@ const setup = (options: Options = {}) => {
                   ),
               },
             },
+          ]
+            .filter(() => state.stars > 0)
+            .find((reaction) => predicate(reaction)),
+      },
     },
     stickers: options.stickers ?? [],
     url: 'https://discord.com/channels/g/c/m',
@@ -107,6 +131,7 @@ const rows = () => db.select().from(starboardMessages).all();
 
 beforeEach(() => {
   db.delete(starboardMessages).run();
+  db.delete(starboardIgnoredChannels).run();
   db.delete(guildConfig).run();
   db.insert(guildConfig)
     .values({ guildId: 'g', starboardChannelId: 'sb', starboardThreshold: 3 })
@@ -267,4 +292,104 @@ test('keeps escaped sticker names when the quote is cut to fit', async () => {
   const [post = ''] = state.posts;
   assert.equal(post.length, 2_000);
   assert.ok(post.includes('\n-# Sticker: \\*\\*bold\\*\\*\n> x'));
+});
+
+test('counts only the configured emoji and shows it in posts', async () => {
+  db.update(guildConfig).set({ starboardEmoji: CUSTOM_EMOJI }).run();
+
+  const stars = setup();
+  await updateStarboard(stars.message, true);
+  assert.equal(stars.state.posts.length, 0);
+
+  const custom = setup({ emoji: { id: '123456789012345678', name: 'pog' } });
+  await updateStarboard(custom.message, true);
+  assert.match(custom.state.posts[0] ?? '', CUSTOM_HEADER);
+});
+
+test('skips ignored channels and their threads', async () => {
+  db.insert(starboardIgnoredChannels)
+    .values({ channelId: 'c', guildId: 'g' })
+    .run();
+
+  const inChannel = setup();
+  await updateStarboard(inChannel.message, true);
+
+  const inThread = setup({ channelId: 't', parentId: 'c' });
+  await updateStarboard(inThread.message, true);
+
+  const elsewhere = setup({ channelId: 'other' });
+  await updateStarboard(elsewhere.message, true);
+
+  assert.equal(inChannel.state.posts.length, 0);
+  assert.equal(inThread.state.posts.length, 0);
+  assert.equal(elsewhere.state.posts.length, 1);
+});
+
+test('keeps updating posts made before their channel was ignored', async () => {
+  const { message, state } = setup();
+  await updateStarboard(message, true);
+
+  db.insert(starboardIgnoredChannels)
+    .values({ channelId: 'c', guildId: 'g' })
+    .run();
+  state.stars = 5;
+  await updateStarboard(message, false);
+
+  assert.equal(rows()[0]?.starCount, 5);
+});
+
+test('keeps counting the emoji a post was created with', async () => {
+  const { message, state } = setup();
+  await updateStarboard(message, true);
+
+  db.update(guildConfig).set({ starboardEmoji: '🔥' }).run();
+  state.stars = 6;
+  await updateStarboard(message, false);
+
+  assert.equal(rows()[0]?.emoji, '⭐');
+  assert.equal(rows()[0]?.starCount, 6);
+  assert.match(state.edits[0] ?? '', SIX_STARS);
+});
+
+test('ranks messages and authors by stars', async () => {
+  const { message } = setup({ stars: 4 });
+  await updateStarboard(message, true);
+  db.insert(starboardMessages)
+    .values([
+      {
+        authorId: 'bob',
+        guildId: 'g',
+        originalChannelId: 'c',
+        originalMessageId: 'm2',
+        starboardMessageId: 'p2',
+        starCount: 3,
+      },
+      {
+        authorId: 'bob',
+        guildId: 'g',
+        originalChannelId: 'c',
+        originalMessageId: 'm3',
+        starboardMessageId: 'p3',
+        starCount: 2,
+      },
+      {
+        authorId: null,
+        guildId: 'g',
+        originalChannelId: 'c',
+        originalMessageId: 'm4',
+        starboardMessageId: 'p4',
+        starCount: 9,
+      },
+    ])
+    .run();
+
+  assert.deepEqual(
+    getTopMessages('g').map((row) => row.starCount),
+    [9, 4, 3, 2],
+  );
+  assert.deepEqual(getTopAuthors('g'), [
+    { authorId: 'bob', posts: 2, stars: 5 },
+    { authorId: AUTHOR_ID, posts: 1, stars: 4 },
+  ]);
+  assert.deepEqual(getTopAuthors('other'), []);
 });

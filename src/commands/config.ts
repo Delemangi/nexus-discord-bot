@@ -8,10 +8,14 @@ import {
   type SlashCommandChannelOption,
   type SlashCommandIntegerOption,
 } from 'discord.js';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 
+import { MAX_MESSAGE_LENGTH } from '@/constants/discord.js';
+import { STAR_EMOJI } from '@/constants/starboard.js';
 import { db } from '@/db/index.js';
-import { guildConfig } from '@/db/schema.js';
+import { guildConfig, starboardIgnoredChannels } from '@/db/schema.js';
+import { getCustomEmojiId, isEmoji } from '@/utils/emoji.js';
+import { truncateText } from '@/utils/messages.js';
 
 const STARBOARD_PERMISSIONS = [
   PermissionFlagsBits.ViewChannel,
@@ -26,6 +30,22 @@ const configureChannelOption = (option: SlashCommandChannelOption) =>
     .setDescription('The channel for starboard messages')
     .addChannelTypes(ChannelType.GuildText)
     .setRequired(true);
+
+const configureIgnoredChannelOption = (option: SlashCommandChannelOption) =>
+  option
+    .setName('channel')
+    .setDescription('The channel')
+    .addChannelTypes(
+      ChannelType.GuildText,
+      ChannelType.GuildAnnouncement,
+      ChannelType.GuildForum,
+      ChannelType.GuildVoice,
+      ChannelType.GuildStageVoice,
+    )
+    .setRequired(true);
+
+// Long enough for <a:name:id> with a 32-character name.
+const MAX_EMOJI_INPUT_LENGTH = 64;
 
 const configureCountOption = (option: SlashCommandIntegerOption) =>
   option
@@ -50,6 +70,9 @@ export class ConfigCommand extends Subcommand {
             { chatInputRun: 'chatInputStarboardThreshold', name: 'threshold' },
             { chatInputRun: 'chatInputStarboardDisable', name: 'disable' },
             { chatInputRun: 'chatInputStarboardStatus', name: 'status' },
+            { chatInputRun: 'chatInputStarboardEmoji', name: 'emoji' },
+            { chatInputRun: 'chatInputStarboardIgnore', name: 'ignore' },
+            { chatInputRun: 'chatInputStarboardUnignore', name: 'unignore' },
           ],
           name: 'starboard',
           type: 'group',
@@ -119,6 +142,66 @@ export class ConfigCommand extends Subcommand {
     });
   }
 
+  async chatInputStarboardEmoji(
+    interaction: Subcommand.ChatInputCommandInteraction,
+  ) {
+    const { guild } = interaction;
+    if (!guild) return;
+
+    const input = interaction.options.getString('emoji')?.trim() ?? null;
+
+    if (input !== null && !isEmoji(input)) {
+      await interaction.reply({
+        content:
+          '❌ That is not an emoji. Use a single emoji, or a custom emoji from this server.',
+        flags: [MessageFlags.Ephemeral],
+      });
+      return;
+    }
+
+    const customId = input === null ? undefined : getCustomEmojiId(input);
+
+    // The bot can only show custom emojis it has access to.
+    if (customId !== undefined && !guild.emojis.cache.has(customId)) {
+      await interaction.reply({
+        content: '❌ Custom emojis have to be from this server.',
+        flags: [MessageFlags.Ephemeral],
+      });
+      return;
+    }
+
+    db.insert(guildConfig)
+      .values({ guildId: guild.id, starboardEmoji: input })
+      .onConflictDoUpdate({
+        set: { starboardEmoji: input, updatedAt: new Date() },
+        target: guildConfig.guildId,
+      })
+      .run();
+
+    await interaction.reply({
+      content: `✅ Starboard emoji set to ${input ?? STAR_EMOJI}. Existing posts keep counting the emoji they were created with.`,
+      flags: [MessageFlags.Ephemeral],
+    });
+  }
+
+  async chatInputStarboardIgnore(
+    interaction: Subcommand.ChatInputCommandInteraction,
+  ) {
+    const channel = interaction.options.getChannel('channel', true);
+    const { guildId } = interaction;
+    if (!guildId) return;
+
+    db.insert(starboardIgnoredChannels)
+      .values({ channelId: channel.id, guildId })
+      .onConflictDoNothing()
+      .run();
+
+    await interaction.reply({
+      content: `✅ Messages in <#${channel.id}> (and its threads) no longer go on the starboard. Posts already there stay and keep updating.`,
+      flags: [MessageFlags.Ephemeral],
+    });
+  }
+
   async chatInputStarboardStatus(
     interaction: Subcommand.ChatInputCommandInteraction,
   ) {
@@ -140,8 +223,42 @@ export class ConfigCommand extends Subcommand {
       return;
     }
 
+    const ignoredIds = db
+      .select()
+      .from(starboardIgnoredChannels)
+      .where(eq(starboardIgnoredChannels.guildId, guildId))
+      .all()
+      .map(({ channelId }) => channelId);
+    // Forget ignored channels that have since been deleted.
+    const deletedIds = ignoredIds.filter(
+      (id) => interaction.guild?.channels.cache.has(id) === false,
+    );
+
+    if (deletedIds.length > 0) {
+      db.delete(starboardIgnoredChannels)
+        .where(
+          and(
+            eq(starboardIgnoredChannels.guildId, guildId),
+            inArray(starboardIgnoredChannels.channelId, deletedIds),
+          ),
+        )
+        .run();
+    }
+
+    const ignored = ignoredIds
+      .filter((id) => !deletedIds.includes(id))
+      .map((id) => `<#${id}>`);
+    const lines = [
+      '📋 **Starboard Status**\n',
+      '✅ **Enabled**',
+      `📌 Channel: <#${config.starboardChannelId}>`,
+      `${config.starboardEmoji ?? STAR_EMOJI} Threshold: **${config.starboardThreshold ?? 3}**`,
+      `🙈 Ignored: ${ignored.length > 0 ? ignored.join(', ') : 'none'}`,
+    ];
+
     await interaction.reply({
-      content: `📋 **Starboard Status**\n\n✅ **Enabled**\n📌 Channel: <#${config.starboardChannelId}>\n⭐ Threshold: **${config.starboardThreshold ?? 3}** stars`,
+      allowedMentions: { parse: [] },
+      content: truncateText(lines.join('\n'), MAX_MESSAGE_LENGTH),
       flags: [MessageFlags.Ephemeral],
     });
   }
@@ -169,6 +286,32 @@ export class ConfigCommand extends Subcommand {
 
     await interaction.reply({
       content: `✅ Starboard threshold set to **${count}** stars`,
+      flags: [MessageFlags.Ephemeral],
+    });
+  }
+
+  async chatInputStarboardUnignore(
+    interaction: Subcommand.ChatInputCommandInteraction,
+  ) {
+    const channel = interaction.options.getChannel('channel', true);
+    const { guildId } = interaction;
+    if (!guildId) return;
+
+    const result = db
+      .delete(starboardIgnoredChannels)
+      .where(
+        and(
+          eq(starboardIgnoredChannels.guildId, guildId),
+          eq(starboardIgnoredChannels.channelId, channel.id),
+        ),
+      )
+      .run();
+
+    await interaction.reply({
+      content:
+        result.changes > 0
+          ? `✅ Messages in <#${channel.id}> can go on the starboard again.`
+          : `❌ <#${channel.id}> is not ignored.`,
       flags: [MessageFlags.Ephemeral],
     });
   }
@@ -207,6 +350,35 @@ export class ConfigCommand extends Subcommand {
               subcommand
                 .setName('status')
                 .setDescription('View current starboard configuration'),
+            )
+            .addSubcommand((subcommand) =>
+              subcommand
+                .setName('emoji')
+                .setDescription(
+                  'Set the starboard emoji (leave empty for the default ⭐)',
+                )
+                .addStringOption((option) =>
+                  option
+                    .setName('emoji')
+                    .setDescription(
+                      'A single emoji, or a custom emoji from this server',
+                    )
+                    .setMaxLength(MAX_EMOJI_INPUT_LENGTH),
+                ),
+            )
+            .addSubcommand((subcommand) =>
+              subcommand
+                .setName('ignore')
+                .setDescription(
+                  'Keep messages in a channel (and its threads) off the starboard',
+                )
+                .addChannelOption(configureIgnoredChannelOption),
+            )
+            .addSubcommand((subcommand) =>
+              subcommand
+                .setName('unignore')
+                .setDescription('Allow messages in an ignored channel again')
+                .addChannelOption(configureIgnoredChannelOption),
             ),
         ),
     );
