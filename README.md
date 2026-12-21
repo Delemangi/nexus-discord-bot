@@ -28,7 +28,7 @@ The database is created in `data/` and migrated automatically on startup.
 
 ### Moderation
 
-- `/purge count:50` - Bulk delete messages (1-100, requires Manage Messages)
+- `/purge count:50 [user] [bots] [contains]` - Bulk delete messages (1-100, requires Manage Messages), optionally only from a user, from bots, or containing some text; pinned messages are kept
 - `/timeout duration:30` - Timeout yourself for a specified duration
 
 ### Configuration (Admin)
