@@ -2,12 +2,16 @@ import { Command, CommandOptionsRunTypeEnum } from '@sapphire/framework';
 import {
   type ChatInputCommandInteraction,
   InteractionContextType,
-  type Message,
   MessageFlags,
   PermissionFlagsBits,
 } from 'discord.js';
 
-import { MAX_BULK_DELETE, MIN_BULK_DELETE } from '@/constants/purge.js';
+import {
+  MAX_BULK_DELETE,
+  MAX_PURGE_FILTER_LENGTH,
+  MIN_BULK_DELETE,
+} from '@/constants/purge.js';
+import { selectMessagesToPurge } from '@/utils/purge.js';
 
 export class PurgeCommand extends Command {
   constructor(context: Command.LoaderContext, options: Command.Options) {
@@ -23,7 +27,20 @@ export class PurgeCommand extends Command {
 
   override async chatInputRun(interaction: ChatInputCommandInteraction) {
     const count = interaction.options.getInteger('count', true);
-    const channel = interaction.channel;
+    const user = interaction.options.getUser('user');
+    const botsOnly = interaction.options.getBoolean('bots') ?? false;
+    const contains = interaction.options.getString('contains')?.trim() ?? null;
+
+    // A blank filter would match nearly every message.
+    if (contains === '') {
+      await interaction.reply({
+        content: '❌ The `contains` text cannot be blank.',
+        flags: [MessageFlags.Ephemeral],
+      });
+      return;
+    }
+
+    const { channel } = interaction;
 
     if (!channel?.isTextBased() || channel.isDMBased()) {
       await interaction.reply({
@@ -36,34 +53,41 @@ export class PurgeCommand extends Command {
     await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
 
     try {
-      // Deletes the latest `count` messages that are not pinned, looking
-      // past pinned ones. Messages older than 14 days cannot be bulk deleted
-      // and are skipped by Discord.
+      // Filters apply to the latest 100 messages, the most one bulk delete
+      // can cover.
       const recent = await channel.messages.fetch({ limit: MAX_BULK_DELETE });
-      const toDelete: Message[] = [];
-      let pinnedCount = 0;
+      const { oldCount, pinnedCount, toDelete } = selectMessagesToPurge(
+        recent.values(),
+        count,
+        {
+          botsOnly,
+          ...(user !== null && { userId: user.id }),
+          ...(contains !== null && { contains }),
+        },
+      );
 
-      for (const message of recent.values()) {
-        if (toDelete.length === count) break;
+      let deleted = 0;
 
-        if (message.pinned) {
-          pinnedCount++;
-        } else {
-          toDelete.push(message);
-        }
+      if (toDelete.length > 0) {
+        const result = await channel.bulkDelete(toDelete, true);
+        deleted = result.size;
       }
 
-      const deleted = await channel.bulkDelete(toDelete, true);
-      const plural = deleted.size === 1 ? '' : 's';
-      const oldCount = toDelete.length - deleted.size;
+      // Messages that aged past 14 days in the meantime are skipped too.
+      const skippedOld = oldCount + toDelete.length - deleted;
       const notes = [
         pinnedCount > 0 && `${pinnedCount} pinned kept`,
-        oldCount > 0 && `${oldCount} older than 14 days skipped`,
+        skippedOld > 0 && `${skippedOld} older than 14 days skipped`,
       ].filter(Boolean);
       const suffix = notes.length > 0 ? ` (${notes.join(', ')})` : '';
 
+      const plural = deleted === 1 ? '' : 's';
+
       await interaction.editReply({
-        content: `🗑️ Deleted **${deleted.size}** message${plural}.${suffix}`,
+        content:
+          deleted === 0 && notes.length === 0
+            ? `📭 No matching messages among the latest ${MAX_BULK_DELETE}.`
+            : `🗑️ Deleted **${deleted}** message${plural}.${suffix}`,
       });
     } catch {
       await interaction.editReply({
@@ -83,10 +107,32 @@ export class PurgeCommand extends Command {
         .addIntegerOption((option) =>
           option
             .setName('count')
-            .setDescription('Number of messages to delete (1-100)')
+            .setDescription(
+              'Number of messages to delete (1-100), among the latest 100',
+            )
             .setRequired(true)
             .setMinValue(MIN_BULK_DELETE)
             .setMaxValue(MAX_BULK_DELETE),
+        )
+        .addUserOption((option) =>
+          option
+            .setName('user')
+            .setDescription('Only delete messages from this user'),
+        )
+        .addBooleanOption((option) =>
+          option
+            .setName('bots')
+            .setDescription(
+              'True to only delete messages from bots (leave unset for everyone)',
+            ),
+        )
+        .addStringOption((option) =>
+          option
+            .setName('contains')
+            .setDescription(
+              'Only delete messages whose text contains this (not case-sensitive)',
+            )
+            .setMaxLength(MAX_PURGE_FILTER_LENGTH),
         ),
     );
   }
