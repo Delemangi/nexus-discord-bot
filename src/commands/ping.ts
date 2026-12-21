@@ -12,7 +12,18 @@ export class PingCommand extends Command {
   }
 
   override async chatInputRun(interaction: CommandInteraction) {
-    await interaction.reply('Pong!');
+    const response = await interaction.reply({
+      content: '🏓 Pinging...',
+      withResponse: true,
+    });
+    const sentAt = response.resource?.message?.createdTimestamp ?? Date.now();
+    const roundTrip = sentAt - interaction.createdTimestamp;
+    const { ping } = interaction.client.ws;
+    const gateway = ping === -1 ? 'not measured yet' : `${ping} ms`;
+
+    await interaction.editReply(
+      `🏓 Pong! Round trip: **${roundTrip} ms**, gateway: **${gateway}**`,
+    );
   }
 
   override registerApplicationCommands(registry: ApplicationCommandRegistry) {

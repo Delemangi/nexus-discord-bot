@@ -1,0 +1,120 @@
+import { Listener } from '@sapphire/framework';
+import {
+  type ChannelType,
+  Events,
+  type NonThreadGuildBasedChannel,
+} from 'discord.js';
+import { eq } from 'drizzle-orm';
+
+import type { AllowedLockdownChannelType } from '@/types/lockdown.js';
+
+import {
+  ALLOWED_LOCKDOWN_CHANNEL_TYPES,
+  LOCKDOWN_TYPE,
+} from '@/constants/lockdown.js';
+import { db } from '@/db/index.js';
+import { lockdownOverwrites, lockdownSessions } from '@/db/schema.js';
+import { logger } from '@/logger/index.js';
+import {
+  buildLockdownChannelPlan,
+  buildRestoredOverwrites,
+  lockdownReason,
+} from '@/utils/lockdown.js';
+
+const isLockdownActive = (guildId: string) =>
+  db
+    .select()
+    .from(lockdownSessions)
+    .where(eq(lockdownSessions.guildId, guildId))
+    .get() !== undefined;
+
+const allowedChannelTypes = new Set<ChannelType>(
+  ALLOWED_LOCKDOWN_CHANNEL_TYPES,
+);
+
+const isLockable = (
+  channel: NonThreadGuildBasedChannel,
+): channel is NonThreadGuildBasedChannel & {
+  type: AllowedLockdownChannelType;
+} => allowedChannelTypes.has(channel.type);
+
+// Channels created while a lockdown is active are locked the same way, and
+// restored with the rest when it ends.
+export class LockdownChannelCreateListener extends Listener {
+  constructor(context: Listener.LoaderContext, options: Listener.Options) {
+    super(context, {
+      ...options,
+      event: Events.ChannelCreate,
+    });
+  }
+
+  async run(channel: NonThreadGuildBasedChannel) {
+    if (!isLockable(channel)) return;
+
+    const session = db
+      .select()
+      .from(lockdownSessions)
+      .where(eq(lockdownSessions.guildId, channel.guildId))
+      .get();
+
+    if (session === undefined) return;
+
+    if (
+      channel.parentId !== null &&
+      session.excludedCategories.includes(channel.parentId)
+    ) {
+      return;
+    }
+
+    const lockdownType = Object.values(LOCKDOWN_TYPE).find(
+      (type) => type === session.type,
+    );
+
+    if (lockdownType === undefined) return;
+
+    const { newOverwrites, overwriteRows } = buildLockdownChannelPlan({
+      channel,
+      excludedRoles: new Set(session.excludedRoles),
+      guild: channel.guild,
+      lockdownType,
+    });
+
+    try {
+      db.insert(lockdownOverwrites)
+        .values(overwriteRows)
+        .onConflictDoNothing()
+        .run();
+
+      await channel.permissionOverwrites.set(
+        newOverwrites,
+        lockdownReason({
+          ...(session.reason !== null && { reason: session.reason }),
+          type: 'activation',
+          userId: session.userId,
+          username:
+            channel.client.users.cache.get(session.userId)?.username ??
+            'unknown user',
+        }),
+      );
+
+      // The lockdown may have ended while the channel was being locked, which
+      // also removed its saved overwrites; undo the lock right away.
+      if (!isLockdownActive(channel.guildId)) {
+        await channel.permissionOverwrites.set(
+          buildRestoredOverwrites(
+            channel.permissionOverwrites.cache.values(),
+            overwriteRows.map((row) => ({ ...row })),
+          ),
+          'Lockdown ended while the channel was being locked',
+        );
+      }
+    } catch (error) {
+      logger.error(`Failed to lock new channel ${channel.id}:`, error);
+
+      // Unlocked channels have nothing to restore.
+      db.delete(lockdownOverwrites)
+        .where(eq(lockdownOverwrites.channelId, channel.id))
+        .run();
+    }
+  }
+}
