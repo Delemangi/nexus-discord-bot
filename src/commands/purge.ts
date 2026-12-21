@@ -29,8 +29,18 @@ export class PurgeCommand extends Command {
     const count = interaction.options.getInteger('count', true);
     const user = interaction.options.getUser('user');
     const botsOnly = interaction.options.getBoolean('bots') ?? false;
-    const contains = interaction.options.getString('contains');
-    const channel = interaction.channel;
+    const contains = interaction.options.getString('contains')?.trim() ?? null;
+
+    // A blank filter would match nearly every message.
+    if (contains === '') {
+      await interaction.reply({
+        content: '❌ The `contains` text cannot be blank.',
+        flags: [MessageFlags.Ephemeral],
+      });
+      return;
+    }
+
+    const { channel } = interaction;
 
     if (!channel?.isTextBased() || channel.isDMBased()) {
       await interaction.reply({
@@ -44,10 +54,9 @@ export class PurgeCommand extends Command {
 
     try {
       // Filters apply to the latest 100 messages, the most one bulk delete
-      // can cover. Messages older than 14 days cannot be bulk deleted and are
-      // skipped by Discord.
+      // can cover.
       const recent = await channel.messages.fetch({ limit: MAX_BULK_DELETE });
-      const { pinnedCount, toDelete } = selectMessagesToPurge(
+      const { oldCount, pinnedCount, toDelete } = selectMessagesToPurge(
         recent.values(),
         count,
         {
@@ -57,24 +66,28 @@ export class PurgeCommand extends Command {
         },
       );
 
-      if (toDelete.length === 0) {
-        await interaction.editReply({
-          content: `📭 No matching messages among the latest ${MAX_BULK_DELETE}.`,
-        });
-        return;
+      let deleted = 0;
+
+      if (toDelete.length > 0) {
+        const result = await channel.bulkDelete(toDelete, true);
+        deleted = result.size;
       }
 
-      const deleted = await channel.bulkDelete(toDelete, true);
-      const plural = deleted.size === 1 ? '' : 's';
-      const oldCount = toDelete.length - deleted.size;
+      // Messages that aged past 14 days in the meantime are skipped too.
+      const skippedOld = oldCount + toDelete.length - deleted;
       const notes = [
         pinnedCount > 0 && `${pinnedCount} pinned kept`,
-        oldCount > 0 && `${oldCount} older than 14 days skipped`,
+        skippedOld > 0 && `${skippedOld} older than 14 days skipped`,
       ].filter(Boolean);
       const suffix = notes.length > 0 ? ` (${notes.join(', ')})` : '';
 
+      const plural = deleted === 1 ? '' : 's';
+
       await interaction.editReply({
-        content: `🗑️ Deleted **${deleted.size}** message${plural}.${suffix}`,
+        content:
+          deleted === 0 && notes.length === 0
+            ? `📭 No matching messages among the latest ${MAX_BULK_DELETE}.`
+            : `🗑️ Deleted **${deleted}** message${plural}.${suffix}`,
       });
     } catch {
       await interaction.editReply({
@@ -109,12 +122,16 @@ export class PurgeCommand extends Command {
         .addBooleanOption((option) =>
           option
             .setName('bots')
-            .setDescription('Only delete messages from bots'),
+            .setDescription(
+              'True to only delete messages from bots (leave unset for everyone)',
+            ),
         )
         .addStringOption((option) =>
           option
             .setName('contains')
-            .setDescription('Only delete messages containing this text')
+            .setDescription(
+              'Only delete messages whose text contains this (not case-sensitive)',
+            )
             .setMaxLength(MAX_PURGE_FILTER_LENGTH),
         ),
     );
