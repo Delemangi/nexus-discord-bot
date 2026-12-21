@@ -6,6 +6,7 @@ import { userSettings } from '@/db/schema.js';
 import { getUserTimeZone, setUserTimeZone } from '@/services/userSettings.js';
 import {
   getTimeZoneOffset,
+  hasClockTime,
   isValidTimeZone,
   parseReminderTime,
   searchTimeZones,
@@ -71,6 +72,13 @@ describe('timezone helpers', () => {
     assert.deepEqual(searchTimeZones('new york'), ['America/New_York']);
     assert.equal(searchTimeZones('').length, 25);
   });
+});
+
+test('detects clock times, which depend on the timezone', () => {
+  assert.ok(hasClockTime('tomorrow at 3pm'));
+  assert.ok(hasClockTime('at 9:30'));
+  assert.ok(!hasClockTime('in 2 hours'));
+  assert.ok(!hasClockTime('next monday'));
 });
 
 describe('user settings', () => {

@@ -4,10 +4,11 @@ import { formatLog } from '@/utils/logging.js';
 
 // The console log level can be set with LOG_LEVEL (default: info); the log
 // file always records debug and above.
-const requestedLevel = process.env['LOG_LEVEL'] ?? 'info';
-const consoleLevel = Object.hasOwn(config.npm.levels, requestedLevel)
-  ? requestedLevel
-  : 'info';
+const requestedLevel = process.env['LOG_LEVEL']?.trim().toLowerCase();
+const isKnownLevel =
+  requestedLevel !== undefined &&
+  Object.hasOwn(config.npm.levels, requestedLevel);
+const consoleLevel = isKnownLevel ? requestedLevel : 'info';
 
 /* eslint-disable @typescript-eslint/no-unsafe-class-instance-assignment -- Winston types its transports as interfaces extending `TransportStream`, not as subclasses */
 export const logger = createLogger({
@@ -56,3 +57,9 @@ export const logger = createLogger({
   ],
 });
 /* eslint-enable @typescript-eslint/no-unsafe-class-instance-assignment -- see above */
+
+if (requestedLevel !== undefined && !isKnownLevel) {
+  logger.warn(
+    `Unknown LOG_LEVEL "${requestedLevel}", using "info". Valid levels: ${Object.keys(config.npm.levels).join(', ')}.`,
+  );
+}

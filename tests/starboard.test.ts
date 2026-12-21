@@ -12,7 +12,7 @@ import { requireTestDatabase } from './helpers.js';
 requireTestDatabase();
 
 const AUTHOR_ID = '100000000000000005';
-const STICKER_NOTE = /\n-# Sticker: wave$/u;
+const STICKER_NOTE = /\n-# Sticker: wave$/mu;
 const THREE_STARS = /^⭐ \*\*3\*\*/u;
 
 type Options = {
@@ -254,4 +254,17 @@ test('copies rich embeds and names stickers of messages without text', async () 
 
   assert.deepEqual(state.embeds, [1]);
   assert.match(state.posts[0] ?? '', STICKER_NOTE);
+});
+
+test('keeps escaped sticker names when the quote is cut to fit', async () => {
+  const { message, state } = setup({
+    content: 'x'.repeat(3_000),
+    stickers: [{ name: '**bold**' }],
+  });
+
+  await updateStarboard(message, true);
+
+  const [post = ''] = state.posts;
+  assert.equal(post.length, 2_000);
+  assert.ok(post.includes('\n-# Sticker: \\*\\*bold\\*\\*\n> x'));
 });

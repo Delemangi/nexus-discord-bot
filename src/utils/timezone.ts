@@ -12,7 +12,7 @@ export const isValidTimeZone = (timeZone: string) =>
 export const searchTimeZones = (query: string, limit = 25) => {
   const needle = query.trim().toLowerCase().replaceAll(' ', '_');
 
-  return ['UTC', ...timeZones]
+  return [...new Set(['UTC', ...timeZones])]
     .filter((timeZone) => timeZone.toLowerCase().includes(needle))
     .slice(0, limit);
 };
@@ -66,3 +66,14 @@ export const parseReminderTime = (
 
   return dateOffset === nowOffset ? first : parse(dateOffset);
 };
+
+// Whether the text names a time of day ("at 3pm", "tomorrow 9:00"), which is
+// read in a timezone, unlike relative times such as "in 2 hours".
+export const hasClockTime = (text: string) =>
+  chrono
+    .parse(text, new Date(), { forwardDate: true })
+    .some(
+      (result) =>
+        result.start.isCertain('hour') &&
+        !result.tags().has('result/relativeDate'),
+    );

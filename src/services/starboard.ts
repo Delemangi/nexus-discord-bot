@@ -1,6 +1,7 @@
 import {
   DiscordAPIError,
   EmbedType,
+  escapeMarkdown,
   type Guild,
   type GuildTextBasedChannel,
   HTTPError,
@@ -68,13 +69,14 @@ const buildContent = (message: Message, starCount: number) => {
   const quote = message.content
     ? `> ${message.content.replaceAll('\n', '\n> ')}`
     : '';
-  // Bots cannot send other servers' stickers, so name them instead.
+  // Bots cannot send other servers' stickers, so name them instead. They go
+  // before the quote, so cutting the post to fit only shortens the quote.
   const stickers = message.stickers.map(
-    (sticker) => `-# Sticker: ${sticker.name}`,
+    (sticker) => `-# Sticker: ${escapeMarkdown(sticker.name)}`,
   );
-  // Cut the quoted content (quote prefixes included) to fit.
+
   return truncateText(
-    [header, quote, ...stickers].filter(Boolean).join('\n'),
+    [header, ...stickers, quote].filter(Boolean).join('\n'),
     MAX_MESSAGE_LENGTH,
   );
 };

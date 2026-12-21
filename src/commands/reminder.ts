@@ -11,6 +11,7 @@ import {
   buildDeleteButtons,
   deletePromptContent,
 } from '@/components/reminder.js';
+import { MAX_MESSAGE_LENGTH } from '@/constants/discord.js';
 import {
   MAX_AUTOCOMPLETE_CHOICES,
   MAX_CHOICE_NAME_LENGTH,
@@ -22,6 +23,7 @@ import { reminders } from '@/db/schema.js';
 import { getUserTimeZone, setUserTimeZone } from '@/services/userSettings.js';
 import { joinWithinLimit, truncateText } from '@/utils/messages.js';
 import {
+  hasClockTime,
   isValidTimeZone,
   parseReminderTime,
   searchTimeZones,
@@ -138,13 +140,19 @@ export class ReminderCommand extends Subcommand {
 
     const relative = time(parsedDate, TimestampStyles.RelativeTime);
     const full = time(parsedDate, TimestampStyles.LongDate);
+    // Only clock times ("at 3pm") depend on the timezone, not "in 2 hours".
     const tip =
-      timeZone === undefined
+      timeZone === undefined && hasClockTime(when)
         ? '\n-# Times are read in the server timezone. Set yours with `/reminder timezone`.'
         : '';
+    const prefix = `✅ I'll remind you ${relative} (${full}):\n`;
+    const quote = truncateText(
+      `> ${message.replaceAll('\n', '\n> ')}`,
+      MAX_MESSAGE_LENGTH - prefix.length - tip.length,
+    );
 
     await interaction.reply({
-      content: `✅ I'll remind you ${relative} (${full}):\n> ${message.replaceAll('\n', '\n> ')}${tip}`,
+      content: `${prefix}${quote}${tip}`,
       flags: [MessageFlags.Ephemeral],
     });
   }
