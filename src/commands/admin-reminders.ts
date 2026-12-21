@@ -12,10 +12,9 @@ import {
 import { and, eq } from 'drizzle-orm';
 
 import { MAX_LIST_LENGTH } from '@/constants/reminder.js';
+import { db } from '@/db/index.js';
+import { reminders } from '@/db/schema.js';
 import { joinWithinLimit } from '@/utils/messages.js';
-
-import { db } from '../db/index.js';
-import { reminders } from '../db/schema.js';
 
 export class AdminRemindersCommand extends Command {
   constructor(context: Command.LoaderContext, options: Command.Options) {

@@ -3,11 +3,10 @@ import { eq, lte } from 'drizzle-orm';
 
 import { MAX_MESSAGE_LENGTH } from '@/constants/discord.js';
 import { CHECK_INTERVAL, LATE_THRESHOLD } from '@/constants/reminder.js';
+import { db } from '@/db/index.js';
+import { type Reminder, reminders } from '@/db/schema.js';
+import { logger } from '@/logger/index.js';
 import { truncateText } from '@/utils/messages.js';
-
-import { db } from '../db/index.js';
-import { type Reminder, reminders } from '../db/schema.js';
-import { logger } from '../logger/index.js';
 
 // Builds the reminder message, cutting the quoted text so the whole message,
 // prefix and notes included, fits within Discord's limit.

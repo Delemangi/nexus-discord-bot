@@ -5,7 +5,7 @@ A Discord bot built with [Sapphire Framework](https://www.sapphirejs.dev/).
 ## Setup
 
 1. Install dependencies: `npm install`
-2. Create `.env` with `TOKEN` (and optionally `TZ`, the timezone used to parse reminder times)
+2. Create `.env` with `TOKEN` (see `.env.example`; optionally `TZ`, the default timezone for reminder times, and `LOG_LEVEL`)
 3. Run: `npm run dev`
 4. Test: `npm test` (uses an in-memory database)
 
@@ -22,7 +22,8 @@ The database is created in `data/` and migrated automatically on startup.
 
 - `/reminder create message:"..." when:"in 2 hours"` - Create a reminder
 - `/reminder list` - List your reminders
-- `/reminder delete` - Delete your reminders
+- `/reminder delete [reminder]` - Delete a reminder (pick one, or leave empty for buttons)
+- `/reminder timezone [zone]` - View or set your timezone for reminder times
 - `/admin-reminders user:@user` - View reminders for a specific user
 
 ### Moderation

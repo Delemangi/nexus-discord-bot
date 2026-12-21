@@ -108,3 +108,13 @@ export const lockdownOverwrites = sqliteTable(
 
 export type LockdownOverwrite = typeof lockdownOverwrites.$inferSelect;
 export type NewLockdownOverwrite = typeof lockdownOverwrites.$inferInsert;
+
+export const userSettings = sqliteTable('user_settings', {
+  timezone: text('timezone').notNull(),
+  updatedAt: integer('updated_at', { mode: 'timestamp' })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  userId: text('user_id').primaryKey(),
+});
+
+export type UserSettings = typeof userSettings.$inferSelect;

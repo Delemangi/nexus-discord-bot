@@ -1,3 +1,5 @@
+import './env.js';
+
 import {
   ApplicationCommandRegistries,
   LogLevel,
@@ -6,15 +8,9 @@ import {
 } from '@sapphire/framework';
 import { Events, GatewayIntentBits, Partials } from 'discord.js';
 
-import { closeDatabase } from './db/index.js';
-import { logger } from './logger/index.js';
-import { startReminderScheduler } from './services/reminderScheduler.js';
-
-try {
-  process.loadEnvFile();
-} catch {
-  // .env file is optional
-}
+import { closeDatabase } from '@/db/index.js';
+import { logger } from '@/logger/index.js';
+import { startReminderScheduler } from '@/services/reminderScheduler.js';
 
 const token = process.env['TOKEN'];
 

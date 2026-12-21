@@ -10,3 +10,7 @@ export const MAX_REMINDER_LENGTH = 1_000;
 
 // Leaves headroom below Discord's 2000-character message limit for the header.
 export const MAX_LIST_LENGTH = 1_800;
+
+// Discord limits for autocomplete responses.
+export const MAX_AUTOCOMPLETE_CHOICES = 25;
+export const MAX_CHOICE_NAME_LENGTH = 100;

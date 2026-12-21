@@ -12,15 +12,18 @@ import { requireTestDatabase } from './helpers.js';
 requireTestDatabase();
 
 const AUTHOR_ID = '100000000000000005';
+const STICKER_NOTE = /\n-# Sticker: wave$/u;
 const THREE_STARS = /^⭐ \*\*3\*\*/u;
 
 type Options = {
   authorStarred?: boolean;
   content?: string;
+  embeds?: Array<{ data: { type: string } }>;
   nsfw?: boolean;
   // Simulates another writer storing a row between sending and saving.
   onSend?: () => void;
   stars?: number;
+  stickers?: Array<{ name: string }>;
 };
 
 // A message in channel `c` of guild `g`, starred `stars` times, and a
@@ -29,6 +32,7 @@ const setup = (options: Options = {}) => {
   const state = {
     deleted: [] as string[],
     edits: [] as string[],
+    embeds: [] as number[],
     posts: [] as string[],
     stars: options.stars ?? 3,
   };
@@ -49,8 +53,9 @@ const setup = (options: Options = {}) => {
         }),
     },
     nsfw: false,
-    send: ({ content }: { content: string }) => {
+    send: ({ content, embeds }: { content: string; embeds: unknown[] }) => {
       state.posts.push(content);
+      state.embeds.push(embeds.length);
       options.onSend?.();
       const id = `post-${state.posts.length}`;
 
@@ -69,6 +74,7 @@ const setup = (options: Options = {}) => {
     channel: { isThread: () => false, nsfw: options.nsfw ?? false },
     channelId: 'c',
     content: options.content ?? 'hello',
+    embeds: options.embeds ?? [],
     fetch: () => Promise.resolve(message),
     guild: {
       channels: { fetch: () => Promise.resolve(starboardChannel) },
@@ -90,6 +96,7 @@ const setup = (options: Options = {}) => {
               },
             },
     },
+    stickers: options.stickers ?? [],
     url: 'https://discord.com/channels/g/c/m',
   };
 
@@ -234,4 +241,17 @@ test('removes a post whose message was deleted while it was being created', asyn
   assert.equal(state.posts.length, 1);
   assert.deepEqual(state.deleted, ['post-1']);
   assert.equal(rows().length, 0);
+});
+
+test('copies rich embeds and names stickers of messages without text', async () => {
+  const { message, state } = setup({
+    content: '',
+    embeds: [{ data: { type: 'rich' } }, { data: { type: 'link' } }],
+    stickers: [{ name: 'wave' }],
+  });
+
+  await updateStarboard(message, true);
+
+  assert.deepEqual(state.embeds, [1]);
+  assert.match(state.posts[0] ?? '', STICKER_NOTE);
 });

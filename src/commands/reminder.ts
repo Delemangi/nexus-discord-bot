@@ -1,17 +1,46 @@
 import { Subcommand } from '@sapphire/plugin-subcommands';
-import * as chrono from 'chrono-node';
-import { MessageFlags, time, TimestampStyles } from 'discord.js';
-import { eq } from 'drizzle-orm';
+import {
+  type AutocompleteInteraction,
+  MessageFlags,
+  time,
+  TimestampStyles,
+} from 'discord.js';
+import { and, eq } from 'drizzle-orm';
 
 import {
   buildDeleteButtons,
   deletePromptContent,
 } from '@/components/reminder.js';
-import { MAX_LIST_LENGTH, MAX_REMINDER_LENGTH } from '@/constants/reminder.js';
-import { joinWithinLimit } from '@/utils/messages.js';
+import {
+  MAX_AUTOCOMPLETE_CHOICES,
+  MAX_CHOICE_NAME_LENGTH,
+  MAX_LIST_LENGTH,
+  MAX_REMINDER_LENGTH,
+} from '@/constants/reminder.js';
+import { db } from '@/db/index.js';
+import { reminders } from '@/db/schema.js';
+import { getUserTimeZone, setUserTimeZone } from '@/services/userSettings.js';
+import { joinWithinLimit, truncateText } from '@/utils/messages.js';
+import {
+  isValidTimeZone,
+  parseReminderTime,
+  searchTimeZones,
+} from '@/utils/timezone.js';
 
-import { db } from '../db/index.js';
-import { reminders } from '../db/schema.js';
+const getUserReminders = (userId: string) =>
+  db
+    .select()
+    .from(reminders)
+    .where(eq(reminders.userId, userId))
+    .orderBy(reminders.remindAt)
+    .all();
+
+const formatDate = (date: Date, timeZone?: string) =>
+  new Intl.DateTimeFormat('en-GB', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    ...(timeZone !== undefined && { timeZone }),
+  }).format(date);
 
 export class ReminderCommand extends Subcommand {
   constructor(context: Subcommand.LoaderContext, options: Subcommand.Options) {
@@ -32,17 +61,54 @@ export class ReminderCommand extends Subcommand {
           chatInputRun: 'chatInputDelete',
           name: 'delete',
         },
+        {
+          chatInputRun: 'chatInputTimezone',
+          name: 'timezone',
+        },
       ],
     });
+  }
+
+  override async autocompleteRun(interaction: AutocompleteInteraction) {
+    const focused = interaction.options.getFocused(true);
+
+    if (focused.name === 'zone') {
+      await interaction.respond(
+        searchTimeZones(focused.value, MAX_AUTOCOMPLETE_CHOICES).map(
+          (zone) => ({ name: zone, value: zone }),
+        ),
+      );
+      return;
+    }
+
+    if (focused.name === 'reminder') {
+      const timeZone = getUserTimeZone(interaction.user.id);
+      const query = focused.value.toLowerCase();
+
+      await interaction.respond(
+        getUserReminders(interaction.user.id)
+          .filter((reminder) => reminder.message.toLowerCase().includes(query))
+          .slice(0, MAX_AUTOCOMPLETE_CHOICES)
+          .map((reminder) => ({
+            name: truncateText(
+              `${formatDate(reminder.remindAt, timeZone)}: ${reminder.message.replaceAll('\n', ' ')}`,
+              MAX_CHOICE_NAME_LENGTH,
+            ),
+            value: reminder.id,
+          })),
+      );
+      return;
+    }
+
+    await interaction.respond([]);
   }
 
   async chatInputCreate(interaction: Subcommand.ChatInputCommandInteraction) {
     const message = interaction.options.getString('message', true);
     const when = interaction.options.getString('when', true);
+    const timeZone = getUserTimeZone(interaction.user.id);
 
-    const parsedDate = chrono.parseDate(when, new Date(), {
-      forwardDate: true,
-    });
+    const parsedDate = parseReminderTime(when, new Date(), timeZone);
 
     if (parsedDate === null) {
       await interaction.reply({
@@ -72,19 +138,42 @@ export class ReminderCommand extends Subcommand {
 
     const relative = time(parsedDate, TimestampStyles.RelativeTime);
     const full = time(parsedDate, TimestampStyles.LongDate);
+    const tip =
+      timeZone === undefined
+        ? '\n-# Times are read in the server timezone. Set yours with `/reminder timezone`.'
+        : '';
 
     await interaction.reply({
-      content: `✅ I'll remind you ${relative} (${full}):\n> ${message}`,
+      content: `✅ I'll remind you ${relative} (${full}):\n> ${message.replaceAll('\n', '\n> ')}${tip}`,
       flags: [MessageFlags.Ephemeral],
     });
   }
 
   async chatInputDelete(interaction: Subcommand.ChatInputCommandInteraction) {
-    const userReminders = await db
-      .select()
-      .from(reminders)
-      .where(eq(reminders.userId, interaction.user.id))
-      .orderBy(reminders.remindAt);
+    const reminderId = interaction.options.getInteger('reminder');
+
+    if (reminderId !== null) {
+      const result = db
+        .delete(reminders)
+        .where(
+          and(
+            eq(reminders.id, reminderId),
+            eq(reminders.userId, interaction.user.id),
+          ),
+        )
+        .run();
+
+      await interaction.reply({
+        content:
+          result.changes > 0
+            ? '✅ Reminder deleted.'
+            : '❌ That reminder does not exist or is not yours.',
+        flags: [MessageFlags.Ephemeral],
+      });
+      return;
+    }
+
+    const userReminders = getUserReminders(interaction.user.id);
 
     if (userReminders.length === 0) {
       await interaction.reply({
@@ -102,11 +191,7 @@ export class ReminderCommand extends Subcommand {
   }
 
   async chatInputList(interaction: Subcommand.ChatInputCommandInteraction) {
-    const userReminders = await db
-      .select()
-      .from(reminders)
-      .where(eq(reminders.userId, interaction.user.id))
-      .orderBy(reminders.remindAt);
+    const userReminders = getUserReminders(interaction.user.id);
 
     if (userReminders.length === 0) {
       await interaction.reply({
@@ -127,6 +212,38 @@ export class ReminderCommand extends Subcommand {
 
     await interaction.reply({
       content: `📋 **Your Reminders** (${userReminders.length})\n\n${reminderList}`,
+      flags: [MessageFlags.Ephemeral],
+    });
+  }
+
+  async chatInputTimezone(interaction: Subcommand.ChatInputCommandInteraction) {
+    const zone = interaction.options.getString('zone');
+
+    if (zone === null) {
+      const current = getUserTimeZone(interaction.user.id);
+
+      await interaction.reply({
+        content:
+          current === undefined
+            ? '🌍 You have no timezone set, so reminder times are read in the server timezone.'
+            : `🌍 Your timezone is **${current}** (now ${formatDate(new Date(), current)}).`,
+        flags: [MessageFlags.Ephemeral],
+      });
+      return;
+    }
+
+    if (!isValidTimeZone(zone)) {
+      await interaction.reply({
+        content: `❌ "${zone}" is not a known timezone. Pick one from the list, such as \`Europe/London\`.`,
+        flags: [MessageFlags.Ephemeral],
+      });
+      return;
+    }
+
+    setUserTimeZone(interaction.user.id, zone);
+
+    await interaction.reply({
+      content: `✅ Timezone set to **${zone}** (now ${formatDate(new Date(), zone)}). New reminders will use it.`,
       flags: [MessageFlags.Ephemeral],
     });
   }
@@ -162,7 +279,28 @@ export class ReminderCommand extends Subcommand {
             .setDescription('List your active reminders'),
         )
         .addSubcommand((subcommand) =>
-          subcommand.setName('delete').setDescription('Delete your reminders'),
+          subcommand
+            .setName('delete')
+            .setDescription('Delete your reminders')
+            .addIntegerOption((option) =>
+              option
+                .setName('reminder')
+                .setDescription(
+                  'The reminder to delete (leave empty to pick from buttons)',
+                )
+                .setAutocomplete(true),
+            ),
+        )
+        .addSubcommand((subcommand) =>
+          subcommand
+            .setName('timezone')
+            .setDescription('View or set your timezone for reminder times')
+            .addStringOption((option) =>
+              option
+                .setName('zone')
+                .setDescription('Your timezone, such as Europe/London')
+                .setAutocomplete(true),
+            ),
         ),
     );
   }
