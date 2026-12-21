@@ -2,6 +2,7 @@ import { Command, CommandOptionsRunTypeEnum } from '@sapphire/framework';
 import {
   type ChatInputCommandInteraction,
   InteractionContextType,
+  type Message,
   MessageFlags,
   PermissionFlagsBits,
 } from 'discord.js';
@@ -35,14 +36,26 @@ export class PurgeCommand extends Command {
     await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
 
     try {
-      // Pinned messages are kept; messages older than 14 days cannot be
-      // bulk deleted and are skipped by Discord.
-      const recent = await channel.messages.fetch({ limit: count });
-      const unpinned = recent.filter((message) => !message.pinned);
-      const deleted = await channel.bulkDelete(unpinned, true);
+      // Deletes the latest `count` messages that are not pinned, looking
+      // past pinned ones. Messages older than 14 days cannot be bulk deleted
+      // and are skipped by Discord.
+      const recent = await channel.messages.fetch({ limit: MAX_BULK_DELETE });
+      const toDelete: Message[] = [];
+      let pinnedCount = 0;
+
+      for (const message of recent.values()) {
+        if (toDelete.length === count) break;
+
+        if (message.pinned) {
+          pinnedCount++;
+        } else {
+          toDelete.push(message);
+        }
+      }
+
+      const deleted = await channel.bulkDelete(toDelete, true);
       const plural = deleted.size === 1 ? '' : 's';
-      const pinnedCount = recent.size - unpinned.size;
-      const oldCount = unpinned.size - deleted.size;
+      const oldCount = toDelete.length - deleted.size;
       const notes = [
         pinnedCount > 0 && `${pinnedCount} pinned kept`,
         oldCount > 0 && `${oldCount} older than 14 days skipped`,

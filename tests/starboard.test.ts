@@ -37,6 +37,9 @@ const setup = (options: Options = {}) => {
     isTextBased: () => true,
     isThread: () => false,
     messages: {
+      delete: (id: string) => {
+        state.deleted.push(id);
+      },
       fetch: () =>
         Promise.resolve({
           edit: ({ content }: { content: string }) => {
@@ -209,5 +212,26 @@ test('deletes the post and its row when the original message is deleted', async 
   await removeStarboardEntry(guild, 'not-starred');
 
   assert.deepEqual(deleted, ['post-1']);
+  assert.equal(rows().length, 0);
+});
+
+test('removes a post whose message was deleted while it was being created', async () => {
+  // The message is deleted right after the post is sent, before it is saved.
+  const deletion: { guild?: Guild } = {};
+  const { message, state } = setup({
+    onSend: () => {
+      assert.ok(deletion.guild);
+      void removeStarboardEntry(deletion.guild, 'm');
+    },
+  });
+  deletion.guild = Object.assign(
+    (message as unknown as { guild: Guild }).guild,
+    { id: 'g' },
+  );
+
+  await updateStarboard(message, true);
+
+  assert.equal(state.posts.length, 1);
+  assert.deepEqual(state.deleted, ['post-1']);
   assert.equal(rows().length, 0);
 });

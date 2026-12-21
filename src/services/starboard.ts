@@ -24,6 +24,8 @@ import { truncateText } from '@/utils/messages.js';
 // here and handled once the current run finishes, so no count is lost.
 const pendingMessageIds = new Set<string>();
 const rerunMessageIds = new Map<string, boolean>();
+// Messages deleted while being processed; their entry is removed afterwards.
+const deletedMessageIds = new Set<string>();
 
 // Stars on the message, not counting one from its author.
 const countStars = async (message: Message) => {
@@ -234,6 +236,54 @@ const syncStarboard = async ({
   }
 };
 
+// Removes the starboard post and its row once the original message is deleted.
+export const removeStarboardEntry = async (guild: Guild, messageId: string) => {
+  // A post may be being created right now; remove it once that finishes.
+  if (pendingMessageIds.has(messageId)) {
+    deletedMessageIds.add(messageId);
+    return;
+  }
+
+  const entry = db
+    .select()
+    .from(starboardMessages)
+    .where(
+      and(
+        eq(starboardMessages.guildId, guild.id),
+        eq(starboardMessages.originalMessageId, messageId),
+      ),
+    )
+    .get();
+
+  if (entry === undefined) return;
+
+  db.delete(starboardMessages).where(eq(starboardMessages.id, entry.id)).run();
+
+  const config = db
+    .select()
+    .from(guildConfig)
+    .where(eq(guildConfig.guildId, guild.id))
+    .get();
+
+  if (!config?.starboardChannelId) return;
+
+  try {
+    const channel = await guild.channels.fetch(config.starboardChannelId);
+
+    if (!channel?.isTextBased()) return;
+
+    await channel.messages.delete(entry.starboardMessageId);
+  } catch (error) {
+    // Already deleted, or posted in a previous starboard channel.
+    if (isDiscordError(error, RESTJSONErrorCodes.UnknownMessage)) return;
+
+    logger.error(
+      `Failed to delete starboard post for message ${messageId}:`,
+      error,
+    );
+  }
+};
+
 // Creates the starboard post once the threshold is reached (only when
 // `canCreate` is set) and keeps the star count of an existing post up to date.
 export const updateStarboard = async (
@@ -282,52 +332,16 @@ export const updateStarboard = async (
     pendingMessageIds.delete(messageId);
   }
 
+  if (deletedMessageIds.delete(messageId)) {
+    rerunMessageIds.delete(messageId);
+    await removeStarboardEntry(target.guild, messageId);
+    return;
+  }
+
   const rerunCanCreate = rerunMessageIds.get(messageId);
 
   if (rerunCanCreate === undefined) return;
 
   rerunMessageIds.delete(messageId);
   await updateStarboard(target, rerunCanCreate);
-};
-
-// Removes the starboard post and its row once the original message is deleted.
-export const removeStarboardEntry = async (guild: Guild, messageId: string) => {
-  const entry = db
-    .select()
-    .from(starboardMessages)
-    .where(
-      and(
-        eq(starboardMessages.guildId, guild.id),
-        eq(starboardMessages.originalMessageId, messageId),
-      ),
-    )
-    .get();
-
-  if (entry === undefined) return;
-
-  db.delete(starboardMessages).where(eq(starboardMessages.id, entry.id)).run();
-
-  const config = db
-    .select()
-    .from(guildConfig)
-    .where(eq(guildConfig.guildId, guild.id))
-    .get();
-
-  if (!config?.starboardChannelId) return;
-
-  try {
-    const channel = await guild.channels.fetch(config.starboardChannelId);
-
-    if (!channel?.isTextBased()) return;
-
-    await channel.messages.delete(entry.starboardMessageId);
-  } catch (error) {
-    // Already deleted, or posted in a previous starboard channel.
-    if (isDiscordError(error, RESTJSONErrorCodes.UnknownMessage)) return;
-
-    logger.error(
-      `Failed to delete starboard post for message ${messageId}:`,
-      error,
-    );
-  }
 };
