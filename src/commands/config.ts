@@ -10,8 +10,8 @@ import {
 } from 'discord.js';
 import { eq } from 'drizzle-orm';
 
-import { db } from '../db/index.js';
-import { guildConfig } from '../db/schema.js';
+import { db } from '@/db/index.js';
+import { guildConfig } from '@/db/schema.js';
 
 const STARBOARD_PERMISSIONS = [
   PermissionFlagsBits.ViewChannel,

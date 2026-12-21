@@ -1,5 +1,7 @@
 import {
   DiscordAPIError,
+  EmbedType,
+  escapeMarkdown,
   type Guild,
   type GuildTextBasedChannel,
   HTTPError,
@@ -12,7 +14,7 @@ import {
 } from 'discord.js';
 import { and, eq } from 'drizzle-orm';
 
-import { MAX_MESSAGE_LENGTH } from '@/constants/discord.js';
+import { MAX_EMBEDS, MAX_MESSAGE_LENGTH } from '@/constants/discord.js';
 import { STAR_EMOJI } from '@/constants/starboard.js';
 import { db } from '@/db/index.js';
 import { guildConfig, starboardMessages } from '@/db/schema.js';
@@ -67,9 +69,14 @@ const buildContent = (message: Message, starCount: number) => {
   const quote = message.content
     ? `> ${message.content.replaceAll('\n', '\n> ')}`
     : '';
-  // Cut the quoted content (quote prefixes included) to fit.
+  // Bots cannot send other servers' stickers, so name them instead. They go
+  // before the quote, so cutting the post to fit only shortens the quote.
+  const stickers = message.stickers.map(
+    (sticker) => `-# Sticker: ${escapeMarkdown(sticker.name)}`,
+  );
+
   return truncateText(
-    [header, quote].filter(Boolean).join('\n'),
+    [header, ...stickers, quote].filter(Boolean).join('\n'),
     MAX_MESSAGE_LENGTH,
   );
 };
@@ -135,12 +142,18 @@ const createEntry = async (
 
   const content = buildContent(message, starCount);
   const files = message.attachments.map((attachment) => attachment.url);
+  // Embeds sent by bots carry their content; link previews are regenerated
+  // from the quoted text, so only rich embeds are copied.
+  const embeds = message.embeds
+    .filter((embed) => embed.data.type === EmbedType.Rich)
+    .slice(0, MAX_EMBEDS);
   let starboardMessage: Message;
 
   try {
     starboardMessage = await channel.send({
       allowedMentions: { parse: [] },
       content,
+      embeds,
       files,
     });
   } catch (error) {
@@ -151,6 +164,7 @@ const createEntry = async (
     starboardMessage = await channel.send({
       allowedMentions: { parse: [] },
       content,
+      embeds,
     });
   }
 

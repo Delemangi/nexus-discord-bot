@@ -4,9 +4,8 @@ import {
   Listener,
 } from '@sapphire/framework';
 
+import { logger } from '@/logger/index.js';
 import { formatOptions } from '@/utils/logging.js';
-
-import { logger } from '../logger/index.js';
 
 export class CommandLoggingListener extends Listener {
   constructor(context: Listener.LoaderContext, options: Listener.Options) {

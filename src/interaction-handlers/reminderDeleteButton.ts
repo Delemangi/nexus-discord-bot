@@ -10,9 +10,8 @@ import {
   buildDeleteButtons,
   deletePromptContent,
 } from '@/components/reminder.js';
-
-import { db } from '../db/index.js';
-import { reminders } from '../db/schema.js';
+import { db } from '@/db/index.js';
+import { reminders } from '@/db/schema.js';
 
 export class ReminderDeleteButtonHandler extends InteractionHandler {
   constructor(
