@@ -49,6 +49,8 @@ export const guildConfig = sqliteTable('guild_config', {
     .$defaultFn(() => new Date()),
   guildId: text('guild_id').primaryKey(),
   starboardChannelId: text('starboard_channel_id'),
+  // A Unicode emoji or a custom emoji as <:name:id>; null for ⭐.
+  starboardEmoji: text('starboard_emoji'),
   starboardThreshold: integer('starboard_threshold').default(3),
   updatedAt: integer('updated_at', { mode: 'timestamp' })
     .notNull()
@@ -61,6 +63,8 @@ export type NewGuildConfig = typeof guildConfig.$inferInsert;
 export const starboardMessages = sqliteTable(
   'starboard_messages',
   {
+    // Null for posts created before authors were recorded.
+    authorId: text('author_id'),
     createdAt: integer('created_at', { mode: 'timestamp' })
       .notNull()
       .$defaultFn(() => new Date()),
@@ -138,3 +142,13 @@ export const userSettings = sqliteTable('user_settings', {
 });
 
 export type UserSettings = typeof userSettings.$inferSelect;
+
+// Channels (and their threads) whose messages never go on the starboard.
+export const starboardIgnoredChannels = sqliteTable(
+  'starboard_ignored_channels',
+  {
+    channelId: text('channel_id').notNull(),
+    guildId: text('guild_id').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.guildId, table.channelId] })],
+);
