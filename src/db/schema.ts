@@ -8,6 +8,8 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/sqlite-core';
 
+import type { ReminderRecurrence } from '@/constants/reminder.js';
+
 export const reminders = sqliteTable('reminders', {
   channelId: text('channel_id').notNull(),
   createdAt: integer('created_at', { mode: 'timestamp' })
@@ -16,12 +18,30 @@ export const reminders = sqliteTable('reminders', {
   guildId: text('guild_id'),
   id: integer('id').primaryKey({ autoIncrement: true }),
   message: text('message').notNull(),
+  // How the reminder repeats (see REMINDER_RECURRENCE); null for one-off.
+  recurrence: text('recurrence').$type<ReminderRecurrence>(),
   remindAt: integer('remind_at', { mode: 'timestamp' }).notNull(),
+  // The timezone repeats keep their time of day in; null for the server's.
+  timezone: text('timezone'),
   userId: text('user_id').notNull(),
 });
 
 export type NewReminder = typeof reminders.$inferInsert;
 export type Reminder = typeof reminders.$inferSelect;
+
+// Delivered reminders, kept for a while so that they can be snoozed.
+export const deliveredReminders = sqliteTable('delivered_reminders', {
+  channelId: text('channel_id').notNull(),
+  deliveredAt: integer('delivered_at', { mode: 'timestamp' })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  guildId: text('guild_id'),
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  message: text('message').notNull(),
+  userId: text('user_id').notNull(),
+});
+
+export type DeliveredReminder = typeof deliveredReminders.$inferSelect;
 
 export const guildConfig = sqliteTable('guild_config', {
   createdAt: integer('created_at', { mode: 'timestamp' })

@@ -17,6 +17,8 @@ import {
   MAX_CHOICE_NAME_LENGTH,
   MAX_LIST_LENGTH,
   MAX_REMINDER_LENGTH,
+  RECURRENCE_LABELS,
+  REMINDER_RECURRENCE,
 } from '@/constants/reminder.js';
 import { db } from '@/db/index.js';
 import { reminders } from '@/db/schema.js';
@@ -108,6 +110,9 @@ export class ReminderCommand extends Subcommand {
   async chatInputCreate(interaction: Subcommand.ChatInputCommandInteraction) {
     const message = interaction.options.getString('message', true);
     const when = interaction.options.getString('when', true);
+    const recurrence = Object.values(REMINDER_RECURRENCE).find(
+      (value) => value === interaction.options.getString('repeat'),
+    );
     const timeZone = getUserTimeZone(interaction.user.id);
 
     const parsedDate = parseReminderTime(when, new Date(), timeZone);
@@ -133,7 +138,9 @@ export class ReminderCommand extends Subcommand {
         channelId: interaction.channelId,
         guildId: interaction.guildId,
         message,
+        recurrence: recurrence ?? null,
         remindAt: parsedDate,
+        timezone: timeZone ?? null,
         userId: interaction.user.id,
       })
       .run();
@@ -145,7 +152,9 @@ export class ReminderCommand extends Subcommand {
       timeZone === undefined && hasClockTime(when)
         ? '\n-# Times are read in the server timezone. Set yours with `/reminder timezone`.'
         : '';
-    const prefix = `✅ I'll remind you ${relative} (${full}):\n`;
+    const repeats =
+      recurrence === undefined ? '' : `, then ${RECURRENCE_LABELS[recurrence]}`;
+    const prefix = `✅ I'll remind you ${relative} (${full})${repeats}:\n`;
     const quote = truncateText(
       `> ${message.replaceAll('\n', '\n> ')}`,
       MAX_MESSAGE_LENGTH - prefix.length - tip.length,
@@ -212,7 +221,9 @@ export class ReminderCommand extends Subcommand {
     const reminderList = joinWithinLimit(
       userReminders.map((r, i) => {
         const relative = time(r.remindAt, TimestampStyles.RelativeTime);
-        return `**${i + 1}.** ${relative} - ${r.message}`;
+        const repeats =
+          r.recurrence === null ? '' : ` 🔁 ${RECURRENCE_LABELS[r.recurrence]}`;
+        return `**${i + 1}.** ${relative}${repeats} - ${r.message}`;
       }),
       '\n',
       MAX_LIST_LENGTH,
@@ -279,6 +290,17 @@ export class ReminderCommand extends Subcommand {
                   'When to remind you (e.g., "in 2 hours", "tomorrow at 3pm", "next monday")',
                 )
                 .setRequired(true),
+            )
+            .addStringOption((option) =>
+              option
+                .setName('repeat')
+                .setDescription('Repeat the reminder from then on')
+                .addChoices(
+                  Object.entries(RECURRENCE_LABELS).map(([value, label]) => ({
+                    name: label,
+                    value,
+                  })),
+                ),
             ),
         )
         .addSubcommand((subcommand) =>

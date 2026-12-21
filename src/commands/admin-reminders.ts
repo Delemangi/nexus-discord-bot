@@ -1,5 +1,6 @@
 import { Command, CommandOptionsRunTypeEnum } from '@sapphire/framework';
 import {
+  type AutocompleteInteraction,
   DiscordAPIError,
   type GuildMember,
   InteractionContextType,
@@ -11,10 +12,29 @@ import {
 } from 'discord.js';
 import { and, eq } from 'drizzle-orm';
 
-import { MAX_LIST_LENGTH } from '@/constants/reminder.js';
+import {
+  MAX_AUTOCOMPLETE_CHOICES,
+  MAX_CHOICE_NAME_LENGTH,
+  MAX_LIST_LENGTH,
+  RECURRENCE_LABELS,
+} from '@/constants/reminder.js';
 import { db } from '@/db/index.js';
 import { reminders } from '@/db/schema.js';
-import { joinWithinLimit } from '@/utils/messages.js';
+import { joinWithinLimit, truncateText } from '@/utils/messages.js';
+
+const getGuildReminders = (userId: string, guildId: string) =>
+  db
+    .select()
+    .from(reminders)
+    .where(and(eq(reminders.userId, userId), eq(reminders.guildId, guildId)))
+    .orderBy(reminders.remindAt)
+    .all();
+
+const formatDate = (date: Date) =>
+  new Intl.DateTimeFormat('en-GB', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(date);
 
 export class AdminRemindersCommand extends Command {
   constructor(context: Command.LoaderContext, options: Command.Options) {
@@ -25,6 +45,31 @@ export class AdminRemindersCommand extends Command {
       requiredUserPermissions: [PermissionFlagsBits.Administrator],
       runIn: [CommandOptionsRunTypeEnum.GuildAny],
     });
+  }
+
+  override async autocompleteRun(interaction: AutocompleteInteraction) {
+    const userId = interaction.options.get('user')?.value;
+    const { guildId } = interaction;
+
+    if (typeof userId !== 'string' || guildId === null) {
+      await interaction.respond([]);
+      return;
+    }
+
+    const query = interaction.options.getFocused().toLowerCase();
+
+    await interaction.respond(
+      getGuildReminders(userId, guildId)
+        .filter((reminder) => reminder.message.toLowerCase().includes(query))
+        .slice(0, MAX_AUTOCOMPLETE_CHOICES)
+        .map((reminder) => ({
+          name: truncateText(
+            `${formatDate(reminder.remindAt)}: ${reminder.message.replaceAll('\n', ' ')}`,
+            MAX_CHOICE_NAME_LENGTH,
+          ),
+          value: reminder.id,
+        })),
+    );
   }
 
   override async chatInputRun(
@@ -60,13 +105,32 @@ export class AdminRemindersCommand extends Command {
       return;
     }
 
-    const userReminders = await db
-      .select()
-      .from(reminders)
-      .where(
-        and(eq(reminders.userId, user.id), eq(reminders.guildId, guild.id)),
-      )
-      .orderBy(reminders.remindAt);
+    const reminderToDelete = options.getInteger('delete');
+
+    if (reminderToDelete !== null) {
+      const result = db
+        .delete(reminders)
+        .where(
+          and(
+            eq(reminders.id, reminderToDelete),
+            eq(reminders.userId, user.id),
+            eq(reminders.guildId, guild.id),
+          ),
+        )
+        .run();
+
+      await interaction.reply({
+        content:
+          result.changes > 0
+            ? `✅ Deleted the reminder of ${user.tag}.`
+            : `❌ ${user.tag} has no such reminder in this server.`,
+        flags: [MessageFlags.Ephemeral],
+      });
+
+      return;
+    }
+
+    const userReminders = getGuildReminders(user.id, guild.id);
 
     if (userReminders.length === 0) {
       await interaction.reply({
@@ -80,7 +144,9 @@ export class AdminRemindersCommand extends Command {
       userReminders.map((r, i) => {
         const relative = time(r.remindAt, TimestampStyles.RelativeTime);
         const channelMention = `<#${r.channelId}>`;
-        return `**${i + 1}.** ${relative} in ${channelMention}\n> ${r.message}`;
+        const repeats =
+          r.recurrence === null ? '' : ` 🔁 ${RECURRENCE_LABELS[r.recurrence]}`;
+        return `**${i + 1}.** ${relative} in ${channelMention}${repeats}\n> ${r.message}`;
       }),
       '\n\n',
       MAX_LIST_LENGTH,
@@ -104,6 +170,12 @@ export class AdminRemindersCommand extends Command {
             .setName('user')
             .setDescription('The user to check reminders for')
             .setRequired(true),
+        )
+        .addIntegerOption((option) =>
+          option
+            .setName('delete')
+            .setDescription('A reminder of this user to delete')
+            .setAutocomplete(true),
         ),
     );
   }

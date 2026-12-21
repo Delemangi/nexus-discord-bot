@@ -14,7 +14,9 @@ const reminder = (id: number, message = `reminder ${id}`): Reminder => ({
   guildId: 'g',
   id,
   message,
+  recurrence: null,
   remindAt: new Date(),
+  timezone: null,
   userId: 'u',
 });
 
