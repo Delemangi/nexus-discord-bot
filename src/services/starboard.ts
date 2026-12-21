@@ -1,5 +1,6 @@
 import {
   DiscordAPIError,
+  type Guild,
   type GuildTextBasedChannel,
   HTTPError,
   hyperlink,
@@ -287,4 +288,46 @@ export const updateStarboard = async (
 
   rerunMessageIds.delete(messageId);
   await updateStarboard(target, rerunCanCreate);
+};
+
+// Removes the starboard post and its row once the original message is deleted.
+export const removeStarboardEntry = async (guild: Guild, messageId: string) => {
+  const entry = db
+    .select()
+    .from(starboardMessages)
+    .where(
+      and(
+        eq(starboardMessages.guildId, guild.id),
+        eq(starboardMessages.originalMessageId, messageId),
+      ),
+    )
+    .get();
+
+  if (entry === undefined) return;
+
+  db.delete(starboardMessages).where(eq(starboardMessages.id, entry.id)).run();
+
+  const config = db
+    .select()
+    .from(guildConfig)
+    .where(eq(guildConfig.guildId, guild.id))
+    .get();
+
+  if (!config?.starboardChannelId) return;
+
+  try {
+    const channel = await guild.channels.fetch(config.starboardChannelId);
+
+    if (!channel?.isTextBased()) return;
+
+    await channel.messages.delete(entry.starboardMessageId);
+  } catch (error) {
+    // Already deleted, or posted in a previous starboard channel.
+    if (isDiscordError(error, RESTJSONErrorCodes.UnknownMessage)) return;
+
+    logger.error(
+      `Failed to delete starboard post for message ${messageId}:`,
+      error,
+    );
+  }
 };

@@ -35,15 +35,22 @@ export class PurgeCommand extends Command {
     await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
 
     try {
-      const deleted = await channel.bulkDelete(count, true);
+      // Pinned messages are kept; messages older than 14 days cannot be
+      // bulk deleted and are skipped by Discord.
+      const recent = await channel.messages.fetch({ limit: count });
+      const unpinned = recent.filter((message) => !message.pinned);
+      const deleted = await channel.bulkDelete(unpinned, true);
       const plural = deleted.size === 1 ? '' : 's';
-      const skipped =
-        deleted.size < count
-          ? ` (${count - deleted.size} messages were older than 14 days and could not be deleted)`
-          : '';
+      const pinnedCount = recent.size - unpinned.size;
+      const oldCount = unpinned.size - deleted.size;
+      const notes = [
+        pinnedCount > 0 && `${pinnedCount} pinned kept`,
+        oldCount > 0 && `${oldCount} older than 14 days skipped`,
+      ].filter(Boolean);
+      const suffix = notes.length > 0 ? ` (${notes.join(', ')})` : '';
 
       await interaction.editReply({
-        content: `🗑️ Deleted **${deleted.size}** message${plural}.${skipped}`,
+        content: `🗑️ Deleted **${deleted.size}** message${plural}.${suffix}`,
       });
     } catch {
       await interaction.editReply({

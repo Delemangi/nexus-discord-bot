@@ -1,11 +1,11 @@
-import type { Message } from 'discord.js';
+import type { Guild, Message } from 'discord.js';
 
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 
 import { db } from '@/db/index.js';
 import { guildConfig, starboardMessages } from '@/db/schema.js';
-import { updateStarboard } from '@/services/starboard.js';
+import { removeStarboardEntry, updateStarboard } from '@/services/starboard.js';
 
 import { requireTestDatabase } from './helpers.js';
 
@@ -184,4 +184,30 @@ test('keeps long multi-line posts within the message limit', async () => {
   await updateStarboard(message, true);
 
   assert.equal(state.posts[0]?.length, 2_000);
+});
+
+test('deletes the post and its row when the original message is deleted', async () => {
+  const { message } = setup();
+  await updateStarboard(message, true);
+
+  const deleted: string[] = [];
+  const guild = {
+    channels: {
+      fetch: () => ({
+        isTextBased: () => true,
+        messages: {
+          delete: (id: string) => {
+            deleted.push(id);
+          },
+        },
+      }),
+    },
+    id: 'g',
+  } as unknown as Guild;
+
+  await removeStarboardEntry(guild, 'm');
+  await removeStarboardEntry(guild, 'not-starred');
+
+  assert.deepEqual(deleted, ['post-1']);
+  assert.equal(rows().length, 0);
 });
