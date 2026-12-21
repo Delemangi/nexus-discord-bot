@@ -8,4 +8,5 @@ CREATE TABLE `delivered_reminders` (
 );
 --> statement-breakpoint
 ALTER TABLE `reminders` ADD `recurrence` text;--> statement-breakpoint
+ALTER TABLE `reminders` ADD `recurrence_anchor` integer;--> statement-breakpoint
 ALTER TABLE `reminders` ADD `timezone` text;

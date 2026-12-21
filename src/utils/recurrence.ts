@@ -25,27 +25,31 @@ const fromLocal = (local: Date, timeZone: string) => {
   );
 };
 
-const addMonth = (local: Date) => {
+// The next month, on the given day of the month, or the last day of months
+// that are shorter (31 -> Feb 28).
+const addMonth = (local: Date, dayOfMonth: number) => {
   const next = new Date(local);
-  const day = local.getUTCDate();
 
-  // Clamp to the last day of shorter months (Jan 31 -> Feb 28).
   next.setUTCDate(1);
   next.setUTCMonth(next.getUTCMonth() + 1);
   const lastDay = new Date(
     Date.UTC(next.getUTCFullYear(), next.getUTCMonth() + 1, 0),
   ).getUTCDate();
-  next.setUTCDate(Math.min(day, lastDay));
+  next.setUTCDate(Math.min(dayOfMonth, lastDay));
 
   return next;
 };
 
-const advance = (local: Date, recurrence: ReminderRecurrence) => {
+const advance = (
+  local: Date,
+  recurrence: ReminderRecurrence,
+  dayOfMonth: number,
+) => {
   switch (recurrence) {
     case REMINDER_RECURRENCE.Daily:
       return new Date(local.getTime() + DAY);
     case REMINDER_RECURRENCE.Monthly:
-      return addMonth(local);
+      return addMonth(local, dayOfMonth);
     case REMINDER_RECURRENCE.Weekdays: {
       let next = new Date(local.getTime() + DAY);
 
@@ -68,10 +72,12 @@ const advance = (local: Date, recurrence: ReminderRecurrence) => {
 export const nextOccurrence = (
   {
     recurrence,
+    recurrenceAnchor,
     remindAt,
     timezone,
   }: {
     recurrence: ReminderRecurrence;
+    recurrenceAnchor: Date | null;
     remindAt: Date;
     timezone: null | string;
   },
@@ -79,10 +85,14 @@ export const nextOccurrence = (
 ) => {
   const timeZone = timezone ?? serverTimeZone();
   let local = toLocal(remindAt, timeZone);
+  const dayOfMonth = toLocal(
+    recurrenceAnchor ?? remindAt,
+    timeZone,
+  ).getUTCDate();
   let next = remindAt;
 
   while (next.getTime() <= now.getTime()) {
-    local = advance(local, recurrence);
+    local = advance(local, recurrence, dayOfMonth);
     next = fromLocal(local, timeZone);
   }
 

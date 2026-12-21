@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "0b675573-a427-4436-9f91-754007308ae2",
+  "id": "5831333d-d4e6-4e0c-9756-6494fcd5348b",
   "prevIds": [
     "72bb8d10-0913-46de-ac89-1e78a5022c12"
   ],
@@ -338,6 +338,16 @@
       "table": "reminders",
       "name": "recurrence",
       "type": "text",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "reminders",
+      "name": "recurrence_anchor",
+      "type": "integer",
       "notNull": false,
       "autoincrement": false,
       "default": null,

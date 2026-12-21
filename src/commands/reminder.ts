@@ -139,6 +139,7 @@ export class ReminderCommand extends Subcommand {
         guildId: interaction.guildId,
         message,
         recurrence: recurrence ?? null,
+        recurrenceAnchor: recurrence === undefined ? null : parsedDate,
         remindAt: parsedDate,
         timezone: timeZone ?? null,
         userId: interaction.user.id,

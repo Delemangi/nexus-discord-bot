@@ -1,5 +1,6 @@
 import { eq } from 'drizzle-orm';
 
+import { SNOOZE_WINDOW } from '@/constants/reminder.js';
 import { db } from '@/db/index.js';
 import { deliveredReminders, reminders } from '@/db/schema.js';
 
@@ -21,7 +22,10 @@ export const snoozeDeliveredReminder = (
     .where(eq(deliveredReminders.id, deliveredId))
     .get();
 
-  if (delivered === undefined) {
+  if (
+    delivered === undefined ||
+    Date.now() - delivered.deliveredAt.getTime() > SNOOZE_WINDOW
+  ) {
     return { status: 'expired' };
   }
 
