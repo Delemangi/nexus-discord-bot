@@ -22,6 +22,7 @@ requireTestDatabase();
 const AUTHOR_ID = '100000000000000005';
 const STICKER_NOTE = /\n-# Sticker: wave$/mu;
 const THREE_STARS = /^⭐ \*\*3\*\*/u;
+const SIX_STARS = /^⭐ \*\*6\*\*/u;
 const CUSTOM_EMOJI = '<:pog:123456789012345678>';
 const CUSTOM_HEADER = /^<:pog:123456789012345678> \*\*3\*\*/u;
 
@@ -322,6 +323,32 @@ test('skips ignored channels and their threads', async () => {
   assert.equal(inChannel.state.posts.length, 0);
   assert.equal(inThread.state.posts.length, 0);
   assert.equal(elsewhere.state.posts.length, 1);
+});
+
+test('keeps updating posts made before their channel was ignored', async () => {
+  const { message, state } = setup();
+  await updateStarboard(message, true);
+
+  db.insert(starboardIgnoredChannels)
+    .values({ channelId: 'c', guildId: 'g' })
+    .run();
+  state.stars = 5;
+  await updateStarboard(message, false);
+
+  assert.equal(rows()[0]?.starCount, 5);
+});
+
+test('keeps counting the emoji a post was created with', async () => {
+  const { message, state } = setup();
+  await updateStarboard(message, true);
+
+  db.update(guildConfig).set({ starboardEmoji: '🔥' }).run();
+  state.stars = 6;
+  await updateStarboard(message, false);
+
+  assert.equal(rows()[0]?.emoji, '⭐');
+  assert.equal(rows()[0]?.starCount, 6);
+  assert.match(state.edits[0] ?? '', SIX_STARS);
 });
 
 test('ranks messages and authors by stars', async () => {

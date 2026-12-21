@@ -74,15 +74,34 @@ const isNsfwChannel = (channel: GuildTextBasedChannel) =>
     ? (channel.parent?.nsfw ?? false)
     : 'nsfw' in channel && channel.nsfw;
 
-// Whether the reaction uses the server's starboard emoji.
+const getEntry = (guildId: string, messageId: string) =>
+  db
+    .select()
+    .from(starboardMessages)
+    .where(
+      and(
+        eq(starboardMessages.guildId, guildId),
+        eq(starboardMessages.originalMessageId, messageId),
+      ),
+    )
+    .get();
+
+// Whether the reaction counts for the starboard: the server's emoji, or the
+// emoji an existing post was created with.
 export const isStarReaction = (
   reaction: MessageReaction | PartialMessageReaction,
 ) => {
-  const { guildId } = reaction.message;
+  const { guildId, id } = reaction.message;
+
+  if (guildId === null) return false;
+
+  if (isSameEmoji(reaction.emoji, getEmoji(getConfig(guildId)))) return true;
+
+  const entry = getEntry(guildId, id);
 
   return (
-    guildId !== null &&
-    isSameEmoji(reaction.emoji, getEmoji(getConfig(guildId)))
+    entry !== undefined &&
+    isSameEmoji(reaction.emoji, entry.emoji ?? STAR_EMOJI)
   );
 };
 
@@ -225,6 +244,7 @@ const createEntry = async (
       .insert(starboardMessages)
       .values({
         authorId: message.author.id,
+        emoji,
         guildId: message.guildId,
         originalChannelId: message.channelId,
         originalMessageId: message.id,
@@ -271,35 +291,32 @@ const syncStarboard = async ({
 
   if (!message.inGuild()) return;
 
-  const starCount = await countStars(message, emoji);
-
-  const entry = db
-    .select()
-    .from(starboardMessages)
-    .where(
-      and(
-        eq(starboardMessages.guildId, message.guildId),
-        eq(starboardMessages.originalMessageId, message.id),
-      ),
-    )
-    .get();
+  const entry = getEntry(message.guildId, message.id);
 
   if (entry !== undefined) {
-    if (entry.starCount !== starCount) {
+    // Existing posts keep counting the emoji they were created with.
+    const entryEmoji = entry.emoji ?? STAR_EMOJI;
+    const entryStars = await countStars(message, entryEmoji);
+
+    if (entry.starCount !== entryStars) {
       await updateEntry({
-        emoji,
+        emoji: entryEmoji,
         entryId: entry.id,
         message,
         starboardChannelId,
         starboardMessageId: entry.starboardMessageId,
-        starCount,
+        starCount: entryStars,
       });
     }
 
     return;
   }
 
-  if (canCreate && starCount >= threshold) {
+  if (!canCreate) return;
+
+  const starCount = await countStars(message, emoji);
+
+  if (starCount >= threshold) {
     await createEntry(message, { emoji, starboardChannelId }, starCount);
   }
 };
@@ -364,11 +381,7 @@ export const updateStarboard = async (
 
   const { starboardChannelId, starboardThreshold } = config;
 
-  if (
-    target.channelId === starboardChannelId ||
-    isIgnoredChannel(target, target.guildId)
-  )
-    return;
+  if (target.channelId === starboardChannelId) return;
 
   const messageId = target.id;
 
@@ -385,7 +398,8 @@ export const updateStarboard = async (
   try {
     // Preserve the fallback for explicitly null values stored in the database.
     await syncStarboard({
-      canCreate,
+      // Ignored channels get no new posts; existing ones keep updating.
+      canCreate: canCreate && !isIgnoredChannel(target, target.guildId),
       emoji: getEmoji(config),
       starboardChannelId,
       target,

@@ -8,7 +8,7 @@ import {
   type SlashCommandChannelOption,
   type SlashCommandIntegerOption,
 } from 'discord.js';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 
 import { MAX_MESSAGE_LENGTH } from '@/constants/discord.js';
 import { STAR_EMOJI } from '@/constants/starboard.js';
@@ -179,7 +179,7 @@ export class ConfigCommand extends Subcommand {
       .run();
 
     await interaction.reply({
-      content: `✅ Starboard emoji set to ${input ?? STAR_EMOJI}. Existing posts count the new emoji from their next reaction.`,
+      content: `✅ Starboard emoji set to ${input ?? STAR_EMOJI}. Existing posts keep counting the emoji they were created with.`,
       flags: [MessageFlags.Ephemeral],
     });
   }
@@ -197,7 +197,7 @@ export class ConfigCommand extends Subcommand {
       .run();
 
     await interaction.reply({
-      content: `✅ Messages in <#${channel.id}> (and its threads) no longer go on the starboard.`,
+      content: `✅ Messages in <#${channel.id}> (and its threads) no longer go on the starboard. Posts already there stay and keep updating.`,
       flags: [MessageFlags.Ephemeral],
     });
   }
@@ -223,12 +223,31 @@ export class ConfigCommand extends Subcommand {
       return;
     }
 
-    const ignored = db
+    const ignoredIds = db
       .select()
       .from(starboardIgnoredChannels)
       .where(eq(starboardIgnoredChannels.guildId, guildId))
       .all()
-      .map(({ channelId }) => `<#${channelId}>`);
+      .map(({ channelId }) => channelId);
+    // Forget ignored channels that have since been deleted.
+    const deletedIds = ignoredIds.filter(
+      (id) => interaction.guild?.channels.cache.has(id) === false,
+    );
+
+    if (deletedIds.length > 0) {
+      db.delete(starboardIgnoredChannels)
+        .where(
+          and(
+            eq(starboardIgnoredChannels.guildId, guildId),
+            inArray(starboardIgnoredChannels.channelId, deletedIds),
+          ),
+        )
+        .run();
+    }
+
+    const ignored = ignoredIds
+      .filter((id) => !deletedIds.includes(id))
+      .map((id) => `<#${id}>`);
     const lines = [
       '📋 **Starboard Status**\n',
       '✅ **Enabled**',

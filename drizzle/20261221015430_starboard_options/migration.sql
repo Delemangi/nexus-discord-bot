@@ -5,4 +5,5 @@ CREATE TABLE `starboard_ignored_channels` (
 );
 --> statement-breakpoint
 ALTER TABLE `guild_config` ADD `starboard_emoji` text;--> statement-breakpoint
-ALTER TABLE `starboard_messages` ADD `author_id` text;
+ALTER TABLE `starboard_messages` ADD `author_id` text;--> statement-breakpoint
+ALTER TABLE `starboard_messages` ADD `emoji` text;

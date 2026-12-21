@@ -45,7 +45,7 @@ export class StarboardCommand extends Subcommand {
           )
         : getTopMessages(guildId).map(
             (row, i) =>
-              `**${i + 1}.** ${emoji} **${row.starCount}** in <#${row.originalChannelId}> (${hyperlink(
+              `**${i + 1}.** ${row.emoji ?? STAR_EMOJI} **${row.starCount}** in <#${row.originalChannelId}> (${hyperlink(
                 'jump',
                 messageUrl(
                   guildId,

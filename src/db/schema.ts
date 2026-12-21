@@ -71,6 +71,9 @@ export const starboardMessages = sqliteTable(
     createdAt: integer('created_at', { mode: 'timestamp' })
       .notNull()
       .$defaultFn(() => new Date()),
+    // The emoji the post counts, kept when the server's emoji changes; null
+    // for posts from before emojis were configurable (⭐).
+    emoji: text('emoji'),
     guildId: text('guild_id').notNull(),
     id: integer('id').primaryKey({ autoIncrement: true }),
     originalChannelId: text('original_channel_id').notNull(),

@@ -1,9 +1,9 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "ebb88733-a39d-45c1-a3bf-3e02a30b18d4",
+  "id": "e805bab0-413a-49a0-b9a6-229edc13ffe7",
   "prevIds": [
-    "0b675573-a427-4436-9f91-754007308ae2"
+    "5831333d-d4e6-4e0c-9756-6494fcd5348b"
   ],
   "ddl": [
     {
@@ -360,6 +360,16 @@
     },
     {
       "table": "reminders",
+      "name": "recurrence_anchor",
+      "type": "integer",
+      "notNull": false,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "reminders",
       "name": "remind_at",
       "type": "integer",
       "notNull": true,
@@ -423,6 +433,16 @@
       "name": "created_at",
       "type": "integer",
       "notNull": true,
+      "autoincrement": false,
+      "default": null,
+      "generated": null,
+      "entityType": "columns"
+    },
+    {
+      "table": "starboard_messages",
+      "name": "emoji",
+      "type": "text",
+      "notNull": false,
       "autoincrement": false,
       "default": null,
       "generated": null,
