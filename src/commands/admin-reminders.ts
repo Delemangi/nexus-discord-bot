@@ -51,7 +51,13 @@ export class AdminRemindersCommand extends Command {
     const userId = interaction.options.get('user')?.value;
     const { guildId } = interaction;
 
-    if (typeof userId !== 'string' || guildId === null) {
+    // Preconditions do not run for autocomplete, so check permissions here
+    // too: Discord lets servers grant the command to other roles.
+    const isAdministrator =
+      interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ??
+      false;
+
+    if (!isAdministrator || typeof userId !== 'string' || guildId === null) {
       await interaction.respond([]);
       return;
     }

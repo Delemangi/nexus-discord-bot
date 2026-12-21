@@ -20,7 +20,10 @@ const nextAt = (
   remindAt: Date,
   now: Date,
 ) =>
-  nextOccurrence({ recurrence, remindAt, timezone: SKOPJE }, now).toISOString();
+  nextOccurrence(
+    { recurrence, recurrenceAnchor: null, remindAt, timezone: SKOPJE },
+    now,
+  ).toISOString();
 
 describe('nextOccurrence', () => {
   test('keeps the time of day across a DST change', () => {
@@ -52,6 +55,23 @@ describe('nextOccurrence', () => {
     assert.equal(
       nextAt(REMINDER_RECURRENCE.Monthly, january31, january31),
       '2027-02-28T08:00:00.000Z',
+    );
+  });
+
+  test('returns to the anchor day after a shorter month', () => {
+    const january31 = new Date('2027-01-31T08:00:00Z');
+
+    assert.equal(
+      nextOccurrence(
+        {
+          recurrence: REMINDER_RECURRENCE.Monthly,
+          recurrenceAnchor: january31,
+          remindAt: new Date('2027-02-28T08:00:00Z'),
+          timezone: SKOPJE,
+        },
+        new Date('2027-02-28T08:00:00Z'),
+      ).toISOString(),
+      '2027-03-31T07:00:00.000Z',
     );
   });
 
@@ -103,6 +123,21 @@ describe('snoozeDeliveredReminder', () => {
         .all(),
       [{ message: 'stretch', recurrence: null }],
     );
+
+    assert.equal(snoozeDeliveredReminder(id, 'u', 10).status, 'expired');
+  });
+
+  test('refuses reminders delivered too long ago', () => {
+    const id = db
+      .insert(deliveredReminders)
+      .values({
+        channelId: 'c',
+        deliveredAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1_000),
+        message: 'old',
+        userId: 'u',
+      })
+      .returning({ id: deliveredReminders.id })
+      .get().id;
 
     assert.equal(snoozeDeliveredReminder(id, 'u', 10).status, 'expired');
   });

@@ -20,6 +20,9 @@ export const reminders = sqliteTable('reminders', {
   message: text('message').notNull(),
   // How the reminder repeats (see REMINDER_RECURRENCE); null for one-off.
   recurrence: text('recurrence').$type<ReminderRecurrence>(),
+  // The first time a repeating reminder was due. Monthly repeats keep its day
+  // of the month, so Jan 31 goes to Feb 28 and then back to Mar 31.
+  recurrenceAnchor: integer('recurrence_anchor', { mode: 'timestamp' }),
   remindAt: integer('remind_at', { mode: 'timestamp' }).notNull(),
   // The timezone repeats keep their time of day in; null for the server's.
   timezone: text('timezone'),

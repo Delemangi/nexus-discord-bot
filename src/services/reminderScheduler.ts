@@ -13,6 +13,7 @@ import {
   CHECK_INTERVAL,
   LATE_THRESHOLD,
   RECURRENCE_LABELS,
+  type ReminderRecurrence,
   SNOOZE_WINDOW,
 } from '@/constants/reminder.js';
 import { db } from '@/db/index.js';
@@ -86,57 +87,79 @@ const deliverReminder = async (
   });
 };
 
+// The next time a repeating reminder is due, or null if it cannot be worked
+// out (for example, a timezone the runtime no longer knows).
+const getNextRemindAt = (
+  reminder: Reminder & { recurrence: ReminderRecurrence },
+) => {
+  try {
+    return nextOccurrence(reminder, new Date());
+  } catch (error) {
+    logger.error(`Failed to reschedule reminder ${reminder.id}:`, error);
+    return null;
+  }
+};
+
+const processReminder = async (client: Client, reminder: Reminder) => {
+  // Kept so that the delivered reminder can be snoozed.
+  const delivered = db
+    .insert(deliveredReminders)
+    .values({
+      channelId: reminder.channelId,
+      guildId: reminder.guildId,
+      message: reminder.message,
+      userId: reminder.userId,
+    })
+    .returning({ id: deliveredReminders.id })
+    .get();
+
+  try {
+    await deliverReminder(client, reminder, [buildSnoozeButtons(delivered.id)]);
+  } catch (error) {
+    logger.error(`Failed to send reminder ${reminder.id}:`, error);
+    db.delete(deliveredReminders)
+      .where(eq(deliveredReminders.id, delivered.id))
+      .run();
+  }
+
+  const remindAt =
+    reminder.recurrence === null
+      ? null
+      : getNextRemindAt({ ...reminder, recurrence: reminder.recurrence });
+
+  // One-off reminders, and repeats that cannot be rescheduled (which would
+  // otherwise be sent again on every check), are removed.
+  if (remindAt === null) {
+    db.delete(reminders).where(eq(reminders.id, reminder.id)).run();
+  } else {
+    db.update(reminders)
+      .set({ remindAt })
+      .where(eq(reminders.id, reminder.id))
+      .run();
+  }
+};
+
 const processReminders = async (client: Client) => {
   const dueReminders = await db
     .select()
     .from(reminders)
     .where(lte(reminders.remindAt, new Date()));
 
-  for (const reminder of dueReminders) {
-    // Kept so that the delivered reminder can be snoozed.
-    const delivered = db
-      .insert(deliveredReminders)
-      .values({
-        channelId: reminder.channelId,
-        guildId: reminder.guildId,
-        message: reminder.message,
-        userId: reminder.userId,
-      })
-      .returning({ id: deliveredReminders.id })
-      .get();
-
-    try {
-      await deliverReminder(client, reminder, [
-        buildSnoozeButtons(delivered.id),
-      ]);
-    } catch (error) {
-      logger.error(`Failed to send reminder ${reminder.id}:`, error);
-      db.delete(deliveredReminders)
-        .where(eq(deliveredReminders.id, delivered.id))
-        .run();
+  try {
+    for (const reminder of dueReminders) {
+      await processReminder(client, reminder);
     }
-
-    if (reminder.recurrence === null) {
-      await db.delete(reminders).where(eq(reminders.id, reminder.id));
-    } else {
-      db.update(reminders)
-        .set({
-          remindAt: nextOccurrence(
-            { ...reminder, recurrence: reminder.recurrence },
-            new Date(),
-          ),
-        })
-        .where(eq(reminders.id, reminder.id))
-        .run();
-    }
+  } finally {
+    // Delivered reminders can only be snoozed for a while.
+    db.delete(deliveredReminders)
+      .where(
+        lt(
+          deliveredReminders.deliveredAt,
+          new Date(Date.now() - SNOOZE_WINDOW),
+        ),
+      )
+      .run();
   }
-
-  // Delivered reminders can only be snoozed for a while.
-  db.delete(deliveredReminders)
-    .where(
-      lt(deliveredReminders.deliveredAt, new Date(Date.now() - SNOOZE_WINDOW)),
-    )
-    .run();
 };
 
 // Each run is scheduled only after the previous one finishes, so a slow run

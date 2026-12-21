@@ -186,3 +186,18 @@ test('forgets delivered reminders once they can no longer be snoozed', async () 
 
   assert.equal(db.select().from(deliveredReminders).all().length, 0);
 });
+
+test('drops a repeat it cannot reschedule and still sends the rest', async () => {
+  const sent: Sent[] = [];
+  addReminder({
+    message: 'broken',
+    recurrence: 'daily',
+    timezone: 'Mars/Base',
+  });
+  addReminder({ message: 'fine' });
+
+  await runOnce(createClient(sent));
+
+  assert.equal(sent.length, 2);
+  assert.equal(db.select().from(reminders).all().length, 0);
+});
