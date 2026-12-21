@@ -5,7 +5,11 @@ import { beforeEach, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { db } from '@/db/index.js';
-import { type NewReminder, reminders } from '@/db/schema.js';
+import {
+  deliveredReminders,
+  type NewReminder,
+  reminders,
+} from '@/db/schema.js';
 import { startReminderScheduler } from '@/services/reminderScheduler.js';
 
 import { requireTestDatabase } from './helpers.js';
@@ -15,8 +19,12 @@ requireTestDatabase();
 const FALLBACK_NOTE = /couldn't post in <#gone>/u;
 const QUOTED_LINES = /^🔔 <@u> Reminder:\n> a\n> a\n/u;
 const LATE_NOTE = /Sent late/u;
+const REPEATS_NOTE = /Repeats every day/u;
 
 type Sent = { content: string; to: string };
+
+// Number of action rows sent with each message, in order.
+const componentCounts: number[] = [];
 
 // Fakes return plain values: the code under test awaits them either way.
 const createClient = (
@@ -32,9 +40,16 @@ const createClient = (
 
         return {
           isSendable: () => true,
-          send: async ({ content }: { content: string }) => {
+          send: async ({
+            components,
+            content,
+          }: {
+            components: unknown[];
+            content: string;
+          }) => {
             await sleep(options.sendDelay ?? 0);
             sent.push({ content, to: `channel:${id}` });
+            componentCounts.push(components.length);
           },
         };
       },
@@ -77,6 +92,8 @@ const onlySent = (sent: Sent[]) => {
 
 beforeEach(() => {
   db.delete(reminders).run();
+  db.delete(deliveredReminders).run();
+  componentCounts.length = 0;
 });
 
 test('sends due reminders once and deletes them', async () => {
@@ -127,4 +144,60 @@ test('quotes every line, notes late delivery and fits the message limit', async 
   assert.ok(content.length <= 2_000);
   assert.match(content, QUOTED_LINES);
   assert.match(content, LATE_NOTE);
+});
+
+test('keeps a delivered reminder for snoozing and offers snooze buttons', async () => {
+  const sent: Sent[] = [];
+  addReminder();
+
+  await runOnce(createClient(sent));
+
+  assert.deepEqual(componentCounts, [1]);
+  assert.equal(db.select().from(deliveredReminders).all().length, 1);
+});
+
+test('reschedules repeating reminders instead of deleting them', async () => {
+  const sent: Sent[] = [];
+  // Timestamps are stored in whole seconds.
+  const due = new Date(Math.floor(Date.now() / 1_000) * 1_000 - 1_000);
+  addReminder({ recurrence: 'daily', remindAt: due, timezone: 'UTC' });
+
+  await runOnce(createClient(sent));
+
+  const [reminder] = db.select().from(reminders).all();
+  assert.equal(
+    reminder?.remindAt.getTime(),
+    due.getTime() + 24 * 60 * 60 * 1_000,
+  );
+  assert.match(onlySent(sent).content, REPEATS_NOTE);
+});
+
+test('forgets delivered reminders once they can no longer be snoozed', async () => {
+  db.insert(deliveredReminders)
+    .values({
+      channelId: 'c',
+      deliveredAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1_000),
+      message: 'old',
+      userId: 'u',
+    })
+    .run();
+
+  await runOnce(createClient([]));
+
+  assert.equal(db.select().from(deliveredReminders).all().length, 0);
+});
+
+test('drops a repeat it cannot reschedule and still sends the rest', async () => {
+  const sent: Sent[] = [];
+  addReminder({
+    message: 'broken',
+    recurrence: 'daily',
+    timezone: 'Mars/Base',
+  });
+  addReminder({ message: 'fine' });
+
+  await runOnce(createClient(sent));
+
+  assert.equal(sent.length, 2);
+  assert.equal(db.select().from(reminders).all().length, 0);
 });

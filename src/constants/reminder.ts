@@ -14,3 +14,31 @@ export const MAX_LIST_LENGTH = 1_800;
 // Discord limits for autocomplete responses.
 export const MAX_AUTOCOMPLETE_CHOICES = 25;
 export const MAX_CHOICE_NAME_LENGTH = 100;
+
+export const REMINDER_RECURRENCE = {
+  Daily: 'daily',
+  Monthly: 'monthly',
+  Weekdays: 'weekdays',
+  Weekly: 'weekly',
+} as const;
+
+export type ReminderRecurrence =
+  (typeof REMINDER_RECURRENCE)[keyof typeof REMINDER_RECURRENCE];
+
+export const RECURRENCE_LABELS = {
+  [REMINDER_RECURRENCE.Daily]: 'every day',
+  [REMINDER_RECURRENCE.Monthly]: 'every month',
+  [REMINDER_RECURRENCE.Weekdays]: 'every weekday',
+  [REMINDER_RECURRENCE.Weekly]: 'every week',
+} as const satisfies Record<ReminderRecurrence, string>;
+
+export const SNOOZE_OPTIONS = [
+  { label: '10 minutes', minutes: 10 },
+  { label: '1 hour', minutes: 60 },
+  { label: '1 day', minutes: 1_440 },
+] as const;
+
+export const SNOOZE_CUSTOM_ID_PREFIX = 'snooze_reminder_';
+
+// How long a delivered reminder can still be snoozed.
+export const SNOOZE_WINDOW = 24 * 60 * 60 * 1_000;
