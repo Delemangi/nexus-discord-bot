@@ -7,6 +7,7 @@ A Discord bot built with [Sapphire Framework](https://www.sapphirejs.dev/).
 1. Install dependencies: `npm install`
 2. Create `.env` with `TOKEN` (and optionally `TZ`, the timezone used to parse reminder times)
 3. Run: `npm run dev`
+4. Test: `npm test` (uses an in-memory database)
 
 The database is created in `data/` and migrated automatically on startup.
 

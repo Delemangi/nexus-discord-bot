@@ -1,0 +1,130 @@
+import type { Client } from 'discord.js';
+
+import assert from 'node:assert/strict';
+import { beforeEach, test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+import { db } from '@/db/index.js';
+import { type NewReminder, reminders } from '@/db/schema.js';
+import { startReminderScheduler } from '@/services/reminderScheduler.js';
+
+import { requireTestDatabase } from './helpers.js';
+
+requireTestDatabase();
+
+const FALLBACK_NOTE = /couldn't post in <#gone>/u;
+const QUOTED_LINES = /^🔔 <@u> Reminder:\n> a\n> a\n/u;
+const LATE_NOTE = /Sent late/u;
+
+type Sent = { content: string; to: string };
+
+// Fakes return plain values: the code under test awaits them either way.
+const createClient = (
+  sent: Sent[],
+  options: { failingChannel?: string; sendDelay?: number } = {},
+) =>
+  ({
+    channels: {
+      fetch: (id: string) => {
+        if (id === options.failingChannel) {
+          throw new Error('Unknown Channel');
+        }
+
+        return {
+          isSendable: () => true,
+          send: async ({ content }: { content: string }) => {
+            await sleep(options.sendDelay ?? 0);
+            sent.push({ content, to: `channel:${id}` });
+          },
+        };
+      },
+    },
+    users: {
+      fetch: (id: string) => ({
+        send: ({ content }: { content: string }) => {
+          sent.push({ content, to: `dm:${id}` });
+        },
+      }),
+    },
+  }) as unknown as Client;
+
+const addReminder = (values: Partial<NewReminder> = {}) => {
+  db.insert(reminders)
+    .values({
+      channelId: 'c',
+      guildId: 'g',
+      message: 'hello',
+      remindAt: new Date(Date.now() - 1_000),
+      userId: 'u',
+      ...values,
+    })
+    .run();
+};
+
+// Starting the scheduler runs one pass at once; stopping it waits for it.
+const runOnce = async (client: Client) => {
+  const stop = startReminderScheduler(client);
+  await stop();
+};
+
+const onlySent = (sent: Sent[]) => {
+  assert.equal(sent.length, 1);
+  const [first] = sent;
+  assert.ok(first);
+
+  return first;
+};
+
+beforeEach(() => {
+  db.delete(reminders).run();
+});
+
+test('sends due reminders once and deletes them', async () => {
+  const sent: Sent[] = [];
+  addReminder();
+  addReminder({ remindAt: new Date(Date.now() + 60_000) });
+
+  await runOnce(createClient(sent));
+
+  assert.deepEqual(onlySent(sent), {
+    content: '🔔 <@u> Reminder:\n> hello',
+    to: 'channel:c',
+  });
+  assert.equal(db.select().from(reminders).all().length, 1);
+});
+
+test('stopping waits for a send in progress', async () => {
+  const sent: Sent[] = [];
+  addReminder();
+
+  await runOnce(createClient(sent, { sendDelay: 200 }));
+
+  onlySent(sent);
+  assert.equal(db.select().from(reminders).all().length, 0);
+});
+
+test('falls back to a DM when the channel cannot be posted in', async () => {
+  const sent: Sent[] = [];
+  addReminder({ channelId: 'gone' });
+
+  await runOnce(createClient(sent, { failingChannel: 'gone' }));
+
+  const { content, to } = onlySent(sent);
+  assert.equal(to, 'dm:u');
+  assert.match(content, FALLBACK_NOTE);
+});
+
+test('quotes every line, notes late delivery and fits the message limit', async () => {
+  const sent: Sent[] = [];
+  addReminder({
+    message: `${'a\n'.repeat(899)}a`,
+    remindAt: new Date(Date.now() - 3_600_000),
+  });
+
+  await runOnce(createClient(sent));
+
+  const { content } = onlySent(sent);
+  assert.ok(content.length <= 2_000);
+  assert.match(content, QUOTED_LINES);
+  assert.match(content, LATE_NOTE);
+});

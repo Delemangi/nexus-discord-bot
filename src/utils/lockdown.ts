@@ -7,7 +7,7 @@ import {
   PermissionsBitField,
 } from 'discord.js';
 
-import type { NewLockdownOverwrite } from '@/db/schema.js';
+import type { LockdownOverwrite, NewLockdownOverwrite } from '@/db/schema.js';
 import type {
   AllowedLockdownChannelType,
   LockdownChannelPlan,
@@ -205,4 +205,34 @@ export const buildLockdownChannelPlan = ({
   }
 
   return { channel, newOverwrites, overwriteRows };
+};
+
+// The overwrites a channel gets back when a lockdown ends. Overwrites the
+// lockdown did not save (such as ones added while it was active) are kept;
+// saved ones are restored, and saved empty ones mark overwrites that did not
+// exist before and are removed.
+export const buildRestoredOverwrites = (
+  current: Iterable<{
+    allow: Readonly<PermissionsBitField>;
+    deny: Readonly<PermissionsBitField>;
+    id: string;
+    type: OverwriteType;
+  }>,
+  saved: LockdownOverwrite[],
+): OverwriteData[] => {
+  const savedIds = new Set(saved.map((overwrite) => overwrite.overwriteId));
+
+  return [
+    ...Array.from(current)
+      .filter((overwrite) => !savedIds.has(overwrite.id))
+      .map(({ allow, deny, id, type }) => ({ allow, deny, id, type })),
+    ...saved
+      .filter((overwrite) => !isEmptySavedOverwrite(overwrite))
+      .map((overwrite) => ({
+        allow: BigInt(overwrite.allow),
+        deny: BigInt(overwrite.deny),
+        id: overwrite.overwriteId,
+        type: overwrite.overwriteType,
+      })),
+  ];
 };
