@@ -28,11 +28,18 @@ import { isPrivateFrom } from '@/utils/channels.js';
 import { isSameEmoji } from '@/utils/emoji.js';
 import { truncateText } from '@/utils/messages.js';
 
+type SyncOptions = {
+  // Whether a post may be created once the threshold is reached.
+  canCreate: boolean;
+  // Whether the message was edited, so its post is out of date.
+  isEdited: boolean;
+};
+
 // Messages being processed, so that reactions arriving at the same time cannot
 // post the same message twice. A reaction that arrives meanwhile is recorded
 // here and handled once the current run finishes, so no count is lost.
 const pendingMessageIds = new Set<string>();
-const rerunMessageIds = new Map<string, boolean>();
+const rerunMessageIds = new Map<string, SyncOptions>();
 // Messages deleted while being processed; their entry is removed afterwards.
 const deletedMessageIds = new Set<string>();
 
@@ -155,6 +162,13 @@ const buildContent = (message: Message, starCount: number, emoji: string) => {
   );
 };
 
+// Embeds sent by bots carry their content; link previews are regenerated from
+// the quoted text, so only rich embeds are copied.
+const getRichEmbeds = (message: Message) =>
+  message.embeds
+    .filter((embed) => embed.data.type === EmbedType.Rich)
+    .slice(0, MAX_EMBEDS);
+
 type StarboardEntryUpdate = {
   emoji: string;
   entryId: number;
@@ -194,9 +208,25 @@ const updateEntry = async ({
     throw error;
   }
 
+  const embeds = getRichEmbeds(message);
+  // Files removed from the message are removed from the post too. The post has
+  // copies of them, so they are matched by size.
+  const sizes = new Set(message.attachments.map(({ size }) => size));
+  const hasRemovedFiles =
+    message.attachments.size < starboardMessage.attachments.size;
+
   await starboardMessage.edit({
     allowedMentions: { parse: [] },
     content: buildContent(message, starCount, emoji),
+    // Left out when there are none on either side, to keep link previews.
+    ...((embeds.length > 0 || getRichEmbeds(starboardMessage).length > 0) && {
+      embeds,
+    }),
+    ...(hasRemovedFiles && {
+      attachments: starboardMessage.attachments
+        .filter(({ size }) => sizes.has(size))
+        .map(({ id }) => ({ id })),
+    }),
   });
 };
 
@@ -220,11 +250,7 @@ const createEntry = async (
 
   const content = buildContent(message, starCount, emoji);
   const files = message.attachments.map((attachment) => attachment.url);
-  // Embeds sent by bots carry their content; link previews are regenerated
-  // from the quoted text, so only rich embeds are copied.
-  const embeds = message.embeds
-    .filter((embed) => embed.data.type === EmbedType.Rich)
-    .slice(0, MAX_EMBEDS);
+  const embeds = getRichEmbeds(message);
   let starboardMessage: Message;
 
   try {
@@ -280,8 +306,7 @@ const createEntry = async (
   );
 };
 
-type StarboardSync = {
-  canCreate: boolean;
+type StarboardSync = SyncOptions & {
   emoji: string;
   starboardChannelId: string;
   target: Message | PartialMessage;
@@ -291,6 +316,7 @@ type StarboardSync = {
 const syncStarboard = async ({
   canCreate,
   emoji,
+  isEdited,
   starboardChannelId,
   target,
   threshold,
@@ -308,7 +334,7 @@ const syncStarboard = async ({
     const entryEmoji = entry.emoji ?? STAR_EMOJI;
     const entryStars = await countStars(message, entryEmoji);
 
-    if (entry.starCount !== entryStars) {
+    if (isEdited || entry.starCount !== entryStars) {
       await updateEntry({
         emoji: entryEmoji,
         entryId: entry.id,
@@ -377,10 +403,11 @@ export const removeStarboardEntry = async (guild: Guild, messageId: string) => {
 };
 
 // Creates the starboard post once the threshold is reached (only when
-// `canCreate` is set) and keeps the star count of an existing post up to date.
+// `canCreate` is set) and keeps an existing post up to date.
 export const updateStarboard = async (
   target: Message | PartialMessage,
   canCreate: boolean,
+  isEdited = false,
 ): Promise<void> => {
   if (!target.inGuild()) {
     return;
@@ -397,10 +424,12 @@ export const updateStarboard = async (
   const messageId = target.id;
 
   if (pendingMessageIds.has(messageId)) {
-    rerunMessageIds.set(
-      messageId,
-      canCreate || (rerunMessageIds.get(messageId) ?? false),
-    );
+    const queued = rerunMessageIds.get(messageId);
+
+    rerunMessageIds.set(messageId, {
+      canCreate: canCreate || queued?.canCreate === true,
+      isEdited: isEdited || queued?.isEdited === true,
+    });
     return;
   }
 
@@ -412,6 +441,7 @@ export const updateStarboard = async (
       // Ignored channels get no new posts; existing ones keep updating.
       canCreate: canCreate && !isIgnoredChannel(target, target.guildId),
       emoji: getEmoji(config),
+      isEdited,
       starboardChannelId,
       target,
       threshold: starboardThreshold ?? 3,
@@ -428,10 +458,26 @@ export const updateStarboard = async (
     return;
   }
 
-  const rerunCanCreate = rerunMessageIds.get(messageId);
+  const rerun = rerunMessageIds.get(messageId);
 
-  if (rerunCanCreate === undefined) return;
+  if (rerun === undefined) return;
 
   rerunMessageIds.delete(messageId);
-  await updateStarboard(target, rerunCanCreate);
+  await updateStarboard(target, rerun.canCreate, rerun.isEdited);
+};
+
+// Updates the post of a message that was edited, if it has one or is just
+// getting one.
+export const refreshStarboardEntry = async (
+  message: Message | PartialMessage,
+) => {
+  if (
+    message.guildId === null ||
+    (!pendingMessageIds.has(message.id) &&
+      getEntry(message.guildId, message.id) === undefined)
+  ) {
+    return;
+  }
+
+  await updateStarboard(message, false, true);
 };

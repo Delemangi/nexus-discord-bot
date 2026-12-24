@@ -44,4 +44,6 @@ The database is created in `data/` and migrated automatically on startup.
 - `/config starboard ignore channel:#channel` / `unignore` - Keep a channel and its threads off the starboard, or allow it again
 - `/starboard top [by]` - Show the most starred messages or members
 
+Posts are updated when the original message is edited, and removed when it is deleted.
+
 Messages from channels that people who can see the starboard may not have access to, including private threads, are never posted on it.
