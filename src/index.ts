@@ -1,5 +1,5 @@
 import './env.js';
-
+import '@sapphire/plugin-subcommands/register';
 import {
   ApplicationCommandRegistries,
   LogLevel,
@@ -10,6 +10,7 @@ import { Events, GatewayIntentBits, Partials } from 'discord.js';
 
 import { closeDatabase } from '@/db/index.js';
 import { logger } from '@/logger/index.js';
+import { SapphireLogger } from '@/logger/sapphire.js';
 import { startReminderScheduler } from '@/services/reminderScheduler.js';
 
 const token = process.env['TOKEN'];
@@ -33,7 +34,7 @@ const client = new SapphireClient({
     GatewayIntentBits.MessageContent,
   ],
   logger: {
-    level: LogLevel.Info,
+    instance: new SapphireLogger(LogLevel.Info),
   },
   partials: [Partials.Message, Partials.Reaction],
 });

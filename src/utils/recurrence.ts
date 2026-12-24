@@ -68,6 +68,8 @@ const advance = (
 
 // The next time a repeating reminder is due after `now`, keeping its time of
 // day in its timezone (or the server's) across daylight saving changes.
+// Occurrences are counted from the first one, so a time moved by a clock change
+// (2:30 on a day that skips from 2:00 to 3:00) does not move the ones after it.
 // Occurrences missed while the bot was offline are skipped.
 export const nextOccurrence = (
   {
@@ -84,16 +86,18 @@ export const nextOccurrence = (
   now: Date,
 ) => {
   const timeZone = timezone ?? serverTimeZone();
-  let local = toLocal(remindAt, timeZone);
-  const dayOfMonth = toLocal(
-    recurrenceAnchor ?? remindAt,
-    timeZone,
-  ).getUTCDate();
+  let local = toLocal(recurrenceAnchor ?? remindAt, timeZone);
+  const dayOfMonth = local.getUTCDate();
   let next = remindAt;
 
   while (next.getTime() <= now.getTime()) {
     local = advance(local, recurrence, dayOfMonth);
-    next = fromLocal(local, timeZone);
+
+    // UTC offsets are under a day, so earlier times have certainly passed;
+    // skipping their conversion keeps long-running reminders fast.
+    if (local.getTime() > now.getTime() - DAY) {
+      next = fromLocal(local, timeZone);
+    }
   }
 
   return next;

@@ -1,5 +1,4 @@
-import type { Client } from 'discord.js';
-
+import { type Client, DiscordAPIError, HTTPError } from 'discord.js';
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -23,19 +22,36 @@ const REPEATS_NOTE = /Repeats every day/u;
 
 type Sent = { content: string; to: string };
 
+const unknownChannel = () =>
+  new DiscordAPIError(
+    { code: 10_003, message: 'Unknown Channel' },
+    10_003,
+    404,
+    'GET',
+    '',
+    {},
+  );
+
+const serverError = () =>
+  new HTTPError(503, 'Service Unavailable', 'POST', '', {});
+
 // Number of action rows sent with each message, in order.
 const componentCounts: number[] = [];
 
 // Fakes return plain values: the code under test awaits them either way.
 const createClient = (
   sent: Sent[],
-  options: { failingChannel?: string; sendDelay?: number } = {},
+  options: {
+    channelError?: () => Error;
+    failingChannel?: string;
+    sendDelay?: number;
+  } = {},
 ) =>
   ({
     channels: {
       fetch: (id: string) => {
         if (id === options.failingChannel) {
-          throw new Error('Unknown Channel');
+          throw (options.channelError ?? unknownChannel)();
         }
 
         return {
@@ -200,4 +216,49 @@ test('drops a repeat it cannot reschedule and still sends the rest', async () =>
 
   assert.equal(sent.length, 2);
   assert.equal(db.select().from(reminders).all().length, 0);
+});
+
+test('tries again later after a temporary failure', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+
+  const sent: Sent[] = [];
+  const failing = createClient(sent, {
+    channelError: serverError,
+    failingChannel: 'c',
+  });
+  const working = createClient(sent);
+  addReminder();
+
+  await runOnce(failing);
+  // Too soon to try again.
+  await runOnce(working);
+
+  assert.equal(sent.length, 0);
+  assert.equal(db.select().from(reminders).all().length, 1);
+
+  t.mock.timers.tick(61_000);
+  await runOnce(working);
+
+  assert.equal(onlySent(sent).to, 'channel:c');
+  assert.equal(db.select().from(reminders).all().length, 0);
+  assert.equal(db.select().from(deliveredReminders).all().length, 1);
+});
+
+test('gives up on a reminder that keeps failing for a day', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+
+  const failing = createClient([], {
+    channelError: serverError,
+    failingChannel: 'c',
+  });
+  addReminder();
+
+  await runOnce(failing);
+  assert.equal(db.select().from(reminders).all().length, 1);
+
+  t.mock.timers.tick(24 * 60 * 60 * 1_000);
+  await runOnce(failing);
+
+  assert.equal(db.select().from(reminders).all().length, 0);
+  assert.equal(db.select().from(deliveredReminders).all().length, 0);
 });

@@ -33,6 +33,12 @@ export const formatOptions = (
 };
 
 export const formatLog = format.printf(
-  ({ level, message, timestamp }) =>
-    `${String(timestamp)} - ${level}: ${String(message)}`,
+  ({ level, message, stack, timestamp }) => {
+    const line = `${String(timestamp)} - ${level}: ${String(message)}`;
+
+    // Messages about uncaught exceptions already include the stack trace.
+    return typeof stack === 'string' && !line.includes(stack)
+      ? `${line}\n${stack}`
+      : line;
+  },
 );

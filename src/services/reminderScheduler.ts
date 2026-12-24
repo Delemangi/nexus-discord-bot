@@ -14,13 +14,28 @@ import {
   LATE_THRESHOLD,
   RECURRENCE_LABELS,
   type ReminderRecurrence,
+  RETRY_BASE_DELAY,
+  RETRY_MAX_DELAY,
+  RETRY_WINDOW,
   SNOOZE_WINDOW,
 } from '@/constants/reminder.js';
 import { db } from '@/db/index.js';
 import { deliveredReminders, type Reminder, reminders } from '@/db/schema.js';
 import { logger } from '@/logger/index.js';
+import { isTemporaryError } from '@/utils/errors.js';
 import { truncateText } from '@/utils/messages.js';
 import { nextOccurrence } from '@/utils/recurrence.js';
+
+type Retry = {
+  attempts: number;
+  deliveredId: number;
+  firstFailedAt: number;
+  nextAttemptAt: number;
+};
+
+// Reminders whose delivery failed for a temporary reason, by reminder ID. Kept
+// in memory only: after a restart they are simply tried again at once.
+const retries = new Map<number, Retry>();
 
 // Builds the reminder message, cutting the quoted text so the whole message,
 // prefix and notes included, fits within Discord's limit.
@@ -45,6 +60,10 @@ const deliverReminder = async (
       ? ''
       : `\n-# Repeats ${RECURRENCE_LABELS[reminder.recurrence]}.`;
 
+  // Lets Discord drop a retry of a message it received although the request
+  // failed.
+  const nonce = `${reminder.id}-${Math.floor(reminder.remindAt.getTime() / 1_000)}`;
+
   if (reminder.guildId !== null) {
     try {
       const channel = await client.channels.fetch(reminder.channelId);
@@ -58,11 +77,16 @@ const deliverReminder = async (
             reminder.message,
             `${late}${repeats}`,
           ),
+          enforceNonce: true,
+          nonce,
         });
 
         return;
       }
     } catch (error) {
+      // The channel may work again soon, so try it again later.
+      if (isTemporaryError(error)) throw error;
+
       logger.warn(
         `Failed to send reminder ${reminder.id} in channel ${reminder.channelId}, falling back to DM:`,
         error,
@@ -84,6 +108,8 @@ const deliverReminder = async (
       reminder.message,
       `${late}${repeats}${fallback}`,
     ),
+    enforceNonce: true,
+    nonce,
   });
 };
 
@@ -100,9 +126,21 @@ const getNextRemindAt = (
   }
 };
 
-const processReminder = async (client: Client, reminder: Reminder) => {
-  // Kept so that the delivered reminder can be snoozed.
-  const delivered = db
+// Saves the reminder as delivered, so that it can be snoozed, and returns its
+// ID. Retries reuse the same row, so that the buttons of a message that did
+// arrive keep working; null means it was already snoozed, so it arrived.
+const saveDelivered = (reminder: Reminder, retry: Retry | undefined) => {
+  if (retry !== undefined) {
+    const { changes } = db
+      .update(deliveredReminders)
+      .set({ deliveredAt: new Date() })
+      .where(eq(deliveredReminders.id, retry.deliveredId))
+      .run();
+
+    return changes > 0 ? retry.deliveredId : null;
+  }
+
+  return db
     .insert(deliveredReminders)
     .values({
       channelId: reminder.channelId,
@@ -111,16 +149,62 @@ const processReminder = async (client: Client, reminder: Reminder) => {
       userId: reminder.userId,
     })
     .returning({ id: deliveredReminders.id })
-    .get();
+    .get().id;
+};
 
-  try {
-    await deliverReminder(client, reminder, [buildSnoozeButtons(delivered.id)]);
-  } catch (error) {
-    logger.error(`Failed to send reminder ${reminder.id}:`, error);
-    db.delete(deliveredReminders)
-      .where(eq(deliveredReminders.id, delivered.id))
-      .run();
+// Plans another attempt after a temporary failure. Returns false once the
+// reminder has been failing for too long.
+const scheduleRetry = (
+  reminderId: number,
+  deliveredId: number,
+  retry: Retry | undefined,
+) => {
+  const now = Date.now();
+  const attempts = (retry?.attempts ?? 0) + 1;
+  const firstFailedAt = retry?.firstFailedAt ?? now;
+
+  if (now - firstFailedAt >= RETRY_WINDOW) return false;
+
+  retries.set(reminderId, {
+    attempts,
+    deliveredId,
+    firstFailedAt,
+    nextAttemptAt:
+      now + Math.min(RETRY_BASE_DELAY * 2 ** (attempts - 1), RETRY_MAX_DELAY),
+  });
+
+  return true;
+};
+
+const processReminder = async (client: Client, reminder: Reminder) => {
+  const retry = retries.get(reminder.id);
+  const deliveredId = saveDelivered(reminder, retry);
+
+  if (deliveredId !== null) {
+    try {
+      await deliverReminder(client, reminder, [
+        buildSnoozeButtons(deliveredId),
+      ]);
+    } catch (error) {
+      if (
+        isTemporaryError(error) &&
+        scheduleRetry(reminder.id, deliveredId, retry)
+      ) {
+        logger.warn(
+          `Failed to send reminder ${reminder.id}, trying again later:`,
+          error,
+        );
+        return;
+      }
+
+      logger.error(`Failed to send reminder ${reminder.id}:`, error);
+      db.delete(deliveredReminders)
+        .where(eq(deliveredReminders.id, deliveredId))
+        .run();
+    }
   }
+
+  retries.delete(reminder.id);
 
   const remindAt =
     reminder.recurrence === null
@@ -145,8 +229,19 @@ const processReminders = async (client: Client) => {
     .from(reminders)
     .where(lte(reminders.remindAt, new Date()));
 
+  // Forget retries of reminders that were deleted in the meantime.
+  const dueIds = new Set(dueReminders.map(({ id }) => id));
+
+  for (const id of retries.keys()) {
+    if (!dueIds.has(id)) retries.delete(id);
+  }
+
   try {
     for (const reminder of dueReminders) {
+      const nextAttemptAt = retries.get(reminder.id)?.nextAttemptAt ?? 0;
+
+      if (nextAttemptAt > Date.now()) continue;
+
       await processReminder(client, reminder);
     }
   } finally {

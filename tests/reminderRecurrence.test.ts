@@ -75,6 +75,25 @@ describe('nextOccurrence', () => {
     );
   });
 
+  test('returns to its time after a day that skipped it', () => {
+    // 2:30 does not exist in Skopje on 28 March 2027, so it is sent at 3:30.
+    const anchor = new Date('2027-03-26T01:30:00Z');
+    const moved = new Date('2027-03-28T01:30:00Z');
+
+    assert.equal(
+      nextOccurrence(
+        {
+          recurrence: REMINDER_RECURRENCE.Daily,
+          recurrenceAnchor: anchor,
+          remindAt: moved,
+          timezone: SKOPJE,
+        },
+        moved,
+      ).toISOString(),
+      '2027-03-29T00:30:00.000Z',
+    );
+  });
+
   test('skips occurrences missed while offline', () => {
     assert.equal(
       nextAt(

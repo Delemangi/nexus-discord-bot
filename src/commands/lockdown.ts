@@ -30,6 +30,7 @@ import {
 import { db } from '@/db/index.js';
 import { lockdownOverwrites, lockdownSessions } from '@/db/schema.js';
 import { logger } from '@/logger/index.js';
+import { replyWithError } from '@/utils/errors.js';
 import {
   buildLockdownChannelPlan,
   buildRestoredOverwrites,
@@ -97,34 +98,43 @@ export class LockdownCommand extends Subcommand {
     });
 
     collector.on('collect', async (i) => {
-      switch (i.customId) {
-        case LOCKDOWN_CUSTOM_ID.CancelButton:
-          this.handleCancelButton(i, collector);
-          break;
-        case LOCKDOWN_CUSTOM_ID.CategorySelect:
-          await this.handleCategorySelect(i, selections);
-          break;
-        case LOCKDOWN_CUSTOM_ID.ChannelSelect:
-          await this.handleChannelSelect(i, selections);
-          break;
-        case LOCKDOWN_CUSTOM_ID.ConfirmButton:
-          await this.handleConfirmButton(i, selections, {
-            collector,
-            commandInteraction: interaction,
-          });
-          break;
-        case LOCKDOWN_CUSTOM_ID.ReasonButton:
-          await this.handleReasonButton(i, selections);
-          break;
-        case LOCKDOWN_CUSTOM_ID.RoleSelect:
-          await this.handleRoleSelect(i, selections);
-          break;
-        case LOCKDOWN_CUSTOM_ID.TypeSelect:
-          await this.handleTypeSelect(i, selections);
-          break;
-        default:
-          await this.handleUnknownInteraction(i);
-          break;
+      // Nothing else handles errors thrown here: they would stop the bot.
+      try {
+        switch (i.customId) {
+          case LOCKDOWN_CUSTOM_ID.CancelButton:
+            this.handleCancelButton(i, collector);
+            break;
+          case LOCKDOWN_CUSTOM_ID.CategorySelect:
+            await this.handleCategorySelect(i, selections);
+            break;
+          case LOCKDOWN_CUSTOM_ID.ChannelSelect:
+            await this.handleChannelSelect(i, selections);
+            break;
+          case LOCKDOWN_CUSTOM_ID.ConfirmButton:
+            await this.handleConfirmButton(i, selections, {
+              collector,
+              commandInteraction: interaction,
+            });
+            break;
+          case LOCKDOWN_CUSTOM_ID.ReasonButton:
+            await this.handleReasonButton(i, selections);
+            break;
+          case LOCKDOWN_CUSTOM_ID.RoleSelect:
+            await this.handleRoleSelect(i, selections);
+            break;
+          case LOCKDOWN_CUSTOM_ID.TypeSelect:
+            await this.handleTypeSelect(i, selections);
+            break;
+          default:
+            await this.handleUnknownInteraction(i);
+            break;
+        }
+      } catch (error) {
+        logger.error(`Failed to handle lockdown input ${i.customId}:`, error);
+        await replyWithError(
+          i,
+          '❌ Something went wrong. Check `/lockdown status` before trying again.',
+        );
       }
     });
 
