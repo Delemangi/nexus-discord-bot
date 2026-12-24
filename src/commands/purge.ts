@@ -11,6 +11,7 @@ import {
   MAX_PURGE_FILTER_LENGTH,
   MIN_BULK_DELETE,
 } from '@/constants/purge.js';
+import { logger } from '@/logger/index.js';
 import { selectMessagesToPurge } from '@/utils/purge.js';
 
 export class PurgeCommand extends Command {
@@ -89,7 +90,8 @@ export class PurgeCommand extends Command {
             ? `📭 No matching messages among the latest ${MAX_BULK_DELETE}.`
             : `🗑️ Deleted **${deleted}** message${plural}.${suffix}`,
       });
-    } catch {
+    } catch (error) {
+      logger.error(`Failed to purge messages in channel ${channel.id}:`, error);
       await interaction.editReply({
         content:
           '❌ Failed to delete messages. Make sure I have the required permissions.',

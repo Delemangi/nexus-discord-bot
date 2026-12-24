@@ -3,6 +3,7 @@ name: nexus-discord-bot
 services:
   bot:
     environment:
+      LOG_LEVEL: ${LOG_LEVEL:-info}
       TOKEN: ${TOKEN}
       TZ: ${TZ}
     image: ghcr.io/delemangi/nexus-discord-bot:latest

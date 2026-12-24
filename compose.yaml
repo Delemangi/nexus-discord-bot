@@ -5,6 +5,7 @@ services:
     build: .
     pull_policy: build
     environment:
+      LOG_LEVEL: ${LOG_LEVEL:-info}
       TOKEN: ${TOKEN}
       TZ: ${TZ}
     image: nexus-discord-bot-dev:latest
