@@ -99,6 +99,8 @@ export const lockdownSessions = sqliteTable('lockdown_sessions', {
   createdAt: integer('created_at', { mode: 'timestamp' })
     .notNull()
     .$defaultFn(() => new Date()),
+  // When the lockdown ends by itself; null for only when deactivated.
+  endsAt: integer('ends_at', { mode: 'timestamp' }),
   excludedCategories: text('excluded_categories', { mode: 'json' })
     .notNull()
     .$type<string[]>()

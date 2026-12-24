@@ -8,6 +8,8 @@ import {
   MessageFlags,
   type ModalSubmitInteraction,
   PermissionFlagsBits,
+  time,
+  TimestampStyles,
 } from 'discord.js';
 import { and, eq, inArray } from 'drizzle-orm';
 
@@ -25,17 +27,29 @@ import {
   ALLOWED_LOCKDOWN_CHANNEL_TYPES,
   IDLE_LIMIT,
   LOCKDOWN_CUSTOM_ID,
+  LOCKDOWN_DURATIONS,
   LOCKDOWN_TYPE,
 } from '@/constants/lockdown.js';
 import { db } from '@/db/index.js';
 import { lockdownOverwrites, lockdownSessions } from '@/db/schema.js';
 import { logger } from '@/logger/index.js';
+import { endLockdown, type EndLockdownResult } from '@/services/lockdown.js';
 import { replyWithError } from '@/utils/errors.js';
-import {
-  buildLockdownChannelPlan,
-  buildRestoredOverwrites,
-  lockdownReason,
-} from '@/utils/lockdown.js';
+import { buildLockdownChannelPlan, lockdownReason } from '@/utils/lockdown.js';
+
+const describeEnd = (result: EndLockdownResult) => {
+  if (result.status === 'busy') {
+    return '❌ The lockdown is already being lifted.';
+  }
+
+  if (result.status === 'cleanup-failed') {
+    return '❌ Lockdown was lifted but failed to clean up the session.';
+  }
+
+  return result.status === 'partial'
+    ? `⚠️ Lockdown partially deactivated. ${result.failedCount} channel(s) failed to restore and are still saved.`
+    : '🔓 Lockdown deactivated.';
+};
 
 export class LockdownCommand extends Subcommand {
   constructor(context: Subcommand.LoaderContext, options: Subcommand.Options) {
@@ -90,7 +104,10 @@ export class LockdownCommand extends Subcommand {
       flags: [MessageFlags.Ephemeral, MessageFlags.IsComponentsV2],
     });
 
-    const selections: LockdownSelections = {};
+    const durationMinutes = interaction.options.getInteger('duration');
+    const selections: LockdownSelections = {
+      ...(durationMinutes !== null && { durationMinutes }),
+    };
 
     const collector = lockdownResponse.createMessageComponentCollector({
       filter: (i) => i.user.id === user.id,
@@ -185,84 +202,9 @@ export class LockdownCommand extends Subcommand {
       flags: [MessageFlags.Ephemeral],
     });
 
-    const savedOverwrites = db
-      .select()
-      .from(lockdownOverwrites)
-      .where(eq(lockdownOverwrites.guildId, guild.id))
-      .all();
+    const result = await endLockdown(guild, lockdownSession, user);
 
-    const allChannels = await guild.channels.fetch();
-
-    const results = await Promise.allSettled(
-      allChannels
-        .filter(
-          (channel): channel is NonNullable<typeof channel> =>
-            channel !== null &&
-            savedOverwrites.some((o) => o.channelId === channel.id),
-        )
-        .map(async (channel) => {
-          await channel.permissionOverwrites.set(
-            buildRestoredOverwrites(
-              channel.permissionOverwrites.cache.values(),
-              savedOverwrites.filter(
-                (overwrite) => overwrite.channelId === channel.id,
-              ),
-            ),
-            lockdownReason({
-              ...(lockdownSession.reason !== null && {
-                reason: lockdownSession.reason,
-              }),
-              type: 'deactivation',
-              userId: user.id,
-              username: user.username,
-            }),
-          );
-
-          return channel.id;
-        }),
-    );
-
-    const succeededChannelIds = results
-      .filter((r) => r.status === 'fulfilled')
-      .map((r) => r.value);
-
-    const failedCount = results.length - succeededChannelIds.length;
-
-    if (failedCount > 0) {
-      logger.error(
-        `Failed to restore overwrites for ${failedCount} channel(s).`,
-      );
-    }
-
-    try {
-      await (failedCount === 0
-        ? db
-            .delete(lockdownSessions)
-            .where(eq(lockdownSessions.guildId, guild.id))
-        : db
-            .delete(lockdownOverwrites)
-            .where(
-              and(
-                eq(lockdownOverwrites.guildId, guild.id),
-                inArray(lockdownOverwrites.channelId, succeededChannelIds),
-              ),
-            ));
-    } catch (error) {
-      logger.error('Failed to clean up lockdown session from database:', error);
-
-      await interaction.editReply({
-        content: '❌ Lockdown was lifted but failed to clean up the session.',
-      });
-
-      return;
-    }
-
-    await interaction.editReply({
-      content:
-        failedCount === 0
-          ? '🔓 Lockdown deactivated.'
-          : `⚠️ Lockdown partially deactivated. ${failedCount} channel(s) failed to restore and are still saved.`,
-    });
+    await interaction.editReply({ content: describeEnd(result) });
   }
 
   async chatInputStatus(interaction: Subcommand.ChatInputCommandInteraction) {
@@ -304,7 +246,20 @@ export class LockdownCommand extends Subcommand {
         .addSubcommand((command) =>
           command
             .setName('activate')
-            .setDescription('Activate a lockdown for this server'),
+            .setDescription('Activate a lockdown for this server')
+            .addIntegerOption((option) =>
+              option
+                .setName('duration')
+                .setDescription(
+                  'End the lockdown after this long (leave empty to end it yourself)',
+                )
+                .addChoices(
+                  LOCKDOWN_DURATIONS.map(({ label, minutes }) => ({
+                    name: label,
+                    value: minutes,
+                  })),
+                ),
+            ),
         )
         .addSubcommand((command) =>
           command
@@ -397,10 +352,16 @@ export class LockdownCommand extends Subcommand {
       return false;
     }
 
+    const endsAt =
+      selections.durationMinutes === undefined
+        ? null
+        : new Date(Date.now() + selections.durationMinutes * 60 * 1_000);
+
     try {
       db.transaction((tx) => {
         tx.insert(lockdownSessions)
           .values({
+            endsAt,
             excludedCategories: selections.excludedCategories ?? [],
             excludedChannels: selections.excludedChannels ?? [],
             excludedRoles: selections.excludedRoles ?? [],
@@ -474,11 +435,16 @@ export class LockdownCommand extends Subcommand {
       }
     }
 
+    const ending =
+      endsAt === null
+        ? ''
+        : ` It ends ${time(endsAt, TimestampStyles.RelativeTime)}.`;
+
     await interaction.editReply({
       content:
         failedCount === 0
-          ? '🔒 Lockdown activated.'
-          : `⚠️ Lockdown activated, but ${failedCount} of ${results.length} channel(s) could not be locked. Check the bot's permissions in those channels.`,
+          ? `🔒 Lockdown activated.${ending}`
+          : `⚠️ Lockdown activated, but ${failedCount} of ${results.length} channel(s) could not be locked. Check the bot's permissions in those channels.${ending}`,
     });
 
     return true;

@@ -23,6 +23,7 @@ import { db } from '@/db/index.js';
 import { deliveredReminders, type Reminder, reminders } from '@/db/schema.js';
 import { logger } from '@/logger/index.js';
 import { isTemporaryError } from '@/utils/errors.js';
+import { startLoop } from '@/utils/loop.js';
 import { truncateText } from '@/utils/messages.js';
 import { nextOccurrence } from '@/utils/recurrence.js';
 
@@ -265,34 +266,9 @@ const processReminders = async (client: Client) => {
   }
 };
 
-// Each run is scheduled only after the previous one finishes, so a slow run
-// can never overlap the next one and send the same reminder twice.
-// The returned function stops the scheduler and resolves once any run in
-// progress has finished, so shutdown never interrupts a reminder mid-send.
-export const startReminderScheduler = (client: Client) => {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let stopped = false;
-  let currentRun: Promise<void> = Promise.resolve();
-
-  const tick = async () => {
-    try {
-      await processReminders(client);
-    } catch (error) {
-      logger.error('Failed to process reminders:', error);
-    }
-
-    if (!stopped) {
-      timer = setTimeout(() => {
-        currentRun = tick();
-      }, CHECK_INTERVAL);
-    }
-  };
-
-  currentRun = tick();
-
-  return async () => {
-    stopped = true;
-    clearTimeout(timer);
-    await currentRun;
-  };
-};
+export const startReminderScheduler = (client: Client) =>
+  startLoop(
+    async () => processReminders(client),
+    CHECK_INTERVAL,
+    'Failed to process reminders:',
+  );

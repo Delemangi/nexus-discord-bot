@@ -1,0 +1,1 @@
+ALTER TABLE `lockdown_sessions` ADD `ends_at` integer;

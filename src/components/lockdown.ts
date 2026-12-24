@@ -237,6 +237,11 @@ export const buildStatusComponent = (session: LockdownSession) => {
     )
     .addTextDisplayComponents((textDisplay) =>
       textDisplay.setContent(
+        `${bold('Ends:')} ${session.endsAt === null ? 'When deactivated' : time(session.endsAt, TimestampStyles.RelativeTime)}`,
+      ),
+    )
+    .addTextDisplayComponents((textDisplay) =>
+      textDisplay.setContent(
         `${bold('Reason:')}\n${session.reason ?? italic('No reason provided')}`,
       ),
     );

@@ -86,3 +86,22 @@ export const LOCKDOWN_PERMISSIONS = {
 >;
 
 export const IDLE_LIMIT = 5 * 60 * 1_000;
+
+export const LOCKDOWN_DURATIONS = [
+  { label: '30 minutes', minutes: 30 },
+  { label: '1 hour', minutes: 60 },
+  { label: '2 hours', minutes: 120 },
+  { label: '4 hours', minutes: 240 },
+  { label: '8 hours', minutes: 480 },
+  { label: '12 hours', minutes: 720 },
+  { label: '1 day', minutes: 1_440 },
+  { label: '3 days', minutes: 4_320 },
+  { label: '1 week', minutes: 10_080 },
+] as const;
+
+export const END_CHECK_INTERVAL = 10_000;
+
+// Lockdowns that fail to end are tried again after a minute, then after twice
+// as long each time, up to an hour.
+export const END_RETRY_BASE_DELAY = 60_000;
+export const END_RETRY_MAX_DELAY = 60 * 60 * 1_000;
