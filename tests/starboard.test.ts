@@ -1,5 +1,4 @@
-import type { Guild, Message } from 'discord.js';
-
+import { Collection, type Guild, type Message } from 'discord.js';
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 
@@ -37,6 +36,8 @@ type Options = {
   onSend?: () => void;
   // Set for a thread in this channel.
   parentId?: string;
+  // Whether only some of the people who see the starboard see the channel.
+  private?: boolean;
   stars?: number;
   stickers?: Array<{ name: string }>;
 };
@@ -48,6 +49,7 @@ const setup = (options: Options = {}) => {
     deleted: [] as string[],
     edits: [] as string[],
     embeds: [] as number[],
+    fetchedChannels: [] as string[],
     posts: [] as string[],
     stars: options.stars ?? 3,
   };
@@ -68,6 +70,7 @@ const setup = (options: Options = {}) => {
         }),
     },
     nsfw: false,
+    permissionsFor: () => ({ has: () => true }),
     send: ({ content, embeds }: { content: string; embeds: unknown[] }) => {
       state.posts.push(content);
       state.embeds.push(embeds.length);
@@ -83,21 +86,32 @@ const setup = (options: Options = {}) => {
       });
     },
   };
+  const everyone = { tags: null };
+  const guild = {
+    channels: {
+      fetch: (id: string) => {
+        state.fetchedChannels.push(id);
+        return Promise.resolve(starboardChannel);
+      },
+    },
+    id: 'g',
+    roles: { cache: new Collection([['g', everyone]]), everyone },
+  };
   const message = {
     attachments: [],
     author: { id: AUTHOR_ID, toString: () => `<@${AUTHOR_ID}>` },
     channel: {
+      guild,
       isThread: () => options.parentId !== undefined,
       nsfw: options.nsfw ?? false,
       parentId: options.parentId ?? null,
+      permissionsFor: () => ({ has: () => options.private !== true }),
     },
     channelId: options.channelId ?? 'c',
     content: options.content ?? 'hello',
     embeds: options.embeds ?? [],
     fetch: () => Promise.resolve(message),
-    guild: {
-      channels: { fetch: () => Promise.resolve(starboardChannel) },
-    },
+    guild,
     guildId: 'g',
     id: 'm',
     inGuild: () => true,
@@ -209,6 +223,31 @@ test('keeps NSFW messages off a starboard that is not NSFW', async () => {
   await updateStarboard(message, true);
 
   assert.equal(state.posts.length, 0);
+});
+
+test('keeps private messages off a starboard more people can see', async () => {
+  const { message, state } = setup({ private: true });
+
+  await updateStarboard(message, true);
+
+  assert.equal(state.posts.length, 0);
+});
+
+test('keeps handling posts in a previous starboard channel', async () => {
+  const { message, state } = setup();
+  const { guild } = message;
+  assert.ok(guild);
+  await updateStarboard(message, true);
+  db.update(guildConfig).set({ starboardChannelId: 'new' }).run();
+  state.fetchedChannels.length = 0;
+
+  state.stars = 4;
+  await updateStarboard(message, true);
+  await removeStarboardEntry(guild, 'm');
+
+  assert.equal(state.edits.length, 1);
+  assert.deepEqual(state.deleted, ['post-1']);
+  assert.deepEqual(state.fetchedChannels, ['sb', 'sb']);
 });
 
 test('keeps long multi-line posts within the message limit', async () => {

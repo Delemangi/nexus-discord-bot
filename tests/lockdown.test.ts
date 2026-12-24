@@ -9,7 +9,7 @@ import {
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
-import { LOCKDOWN_TYPE } from '@/constants/lockdown.js';
+import { LOCKDOWN_PERMISSIONS, LOCKDOWN_TYPE } from '@/constants/lockdown.js';
 import {
   buildLockdownChannelPlan,
   buildRestoredOverwrites,
@@ -176,4 +176,11 @@ describe('buildRestoredOverwrites', () => {
       deny: 0n,
     });
   });
+});
+
+test('read-only lockdowns cover the text chat of voice channels', () => {
+  const permissions = LOCKDOWN_PERMISSIONS[LOCKDOWN_TYPE.ReadOnly];
+
+  assert.equal(permissions[ChannelType.GuildVoice].SendMessages, false);
+  assert.equal(permissions[ChannelType.GuildStageVoice].SendMessages, false);
 });
