@@ -3,6 +3,12 @@ export const CHECK_INTERVAL = 10_000;
 // Reminders delivered more than this long after they were due get a note.
 export const LATE_THRESHOLD = 60_000;
 
+// Reminders that fail for a temporary reason are tried again after a minute,
+// then after twice as long each time, up to an hour, for at most a day.
+export const RETRY_BASE_DELAY = 60_000;
+export const RETRY_MAX_DELAY = 60 * 60 * 1_000;
+export const RETRY_WINDOW = 24 * 60 * 60 * 1_000;
+
 // Discord allows at most 5 action rows of 5 buttons each.
 export const MAX_DELETE_BUTTONS = 25;
 

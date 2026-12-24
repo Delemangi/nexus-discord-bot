@@ -3,9 +3,9 @@ import {
   Events,
   Listener,
 } from '@sapphire/framework';
+import { Subcommand } from '@sapphire/plugin-subcommands';
 
-import { logger } from '@/logger/index.js';
-import { formatOptions } from '@/utils/logging.js';
+import { logCommand } from '@/utils/commandLogging.js';
 
 export class CommandLoggingListener extends Listener {
   constructor(context: Listener.LoaderContext, options: Listener.Options) {
@@ -15,16 +15,11 @@ export class CommandLoggingListener extends Listener {
     });
   }
 
-  run(payload: ChatInputCommandSuccessPayload) {
-    const { command, interaction } = payload;
+  run({ command, interaction }: ChatInputCommandSuccessPayload) {
+    // This event also fires for subcommands that failed or were denied; those
+    // that succeed are logged by SubcommandLoggingListener.
+    if (command instanceof Subcommand) return;
 
-    const guildName = interaction.guild?.name ?? 'DM';
-    const guildId = interaction.guild?.id ?? 'N/A';
-    const userId = interaction.user.id;
-    const userTag = interaction.user.tag;
-
-    logger.info(
-      `/${command.name}${formatOptions(interaction.options.data)} by ${userTag} (${userId}) in ${guildName} (${guildId})`,
-    );
+    logCommand(interaction);
   }
 }
