@@ -43,6 +43,7 @@ const createClient = (
   sent: Sent[],
   options: {
     channelError?: () => Error;
+    dmError?: () => Error;
     failingChannel?: string;
     sendDelay?: number;
   } = {},
@@ -73,6 +74,8 @@ const createClient = (
     users: {
       fetch: (id: string) => ({
         send: ({ content }: { content: string }) => {
+          if (options.dmError) throw options.dmError();
+
           sent.push({ content, to: `dm:${id}` });
         },
       }),
@@ -244,11 +247,39 @@ test('tries again later after a temporary failure', async (t) => {
   assert.equal(db.select().from(deliveredReminders).all().length, 1);
 });
 
+test('sends a DM once the channel has been failing for a day', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+
+  const sent: Sent[] = [];
+  const failing = createClient(sent, {
+    channelError: serverError,
+    failingChannel: 'gone',
+  });
+  addReminder({ channelId: 'gone' });
+
+  await runOnce(failing);
+  assert.equal(sent.length, 0);
+
+  // Attempts just before the end of the day do not push the last one past it.
+  t.mock.timers.tick(24 * 60 * 60 * 1_000 - 1_000);
+  await runOnce(failing);
+  assert.equal(sent.length, 0);
+
+  t.mock.timers.tick(1_000);
+  await runOnce(failing);
+
+  const { content, to } = onlySent(sent);
+  assert.equal(to, 'dm:u');
+  assert.match(content, FALLBACK_NOTE);
+  assert.equal(db.select().from(reminders).all().length, 0);
+});
+
 test('gives up on a reminder that keeps failing for a day', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
 
   const failing = createClient([], {
     channelError: serverError,
+    dmError: serverError,
     failingChannel: 'c',
   });
   addReminder();

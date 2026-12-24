@@ -48,7 +48,13 @@ const buildContent = (prefix: string, text: string, notes: string) =>
 const deliverReminder = async (
   client: Client,
   reminder: Reminder,
-  components: Array<ActionRowBuilder<ButtonBuilder>>,
+  {
+    components,
+    isLastAttempt,
+  }: {
+    components: Array<ActionRowBuilder<ButtonBuilder>>;
+    isLastAttempt: boolean;
+  },
 ) => {
   // Reminders that come due while the bot is offline are sent late; say so.
   const late =
@@ -85,7 +91,7 @@ const deliverReminder = async (
       }
     } catch (error) {
       // The channel may work again soon, so try it again later.
-      if (isTemporaryError(error)) throw error;
+      if (!isLastAttempt && isTemporaryError(error)) throw error;
 
       logger.warn(
         `Failed to send reminder ${reminder.id} in channel ${reminder.channelId}, falling back to DM:`,
@@ -152,8 +158,12 @@ const saveDelivered = (reminder: Reminder, retry: Retry | undefined) => {
     .get().id;
 };
 
-// Plans another attempt after a temporary failure. Returns false once the
-// reminder has been failing for too long.
+// Whether the reminder has been failing for too long to try it again.
+const isLastRetry = (retry: Retry | undefined) =>
+  retry !== undefined && Date.now() - retry.firstFailedAt >= RETRY_WINDOW;
+
+// Plans another attempt after a temporary failure, the last one at the end of
+// the retry window.
 const scheduleRetry = (
   reminderId: number,
   deliveredId: number,
@@ -163,33 +173,31 @@ const scheduleRetry = (
   const attempts = (retry?.attempts ?? 0) + 1;
   const firstFailedAt = retry?.firstFailedAt ?? now;
 
-  if (now - firstFailedAt >= RETRY_WINDOW) return false;
-
   retries.set(reminderId, {
     attempts,
     deliveredId,
     firstFailedAt,
-    nextAttemptAt:
+    nextAttemptAt: Math.min(
       now + Math.min(RETRY_BASE_DELAY * 2 ** (attempts - 1), RETRY_MAX_DELAY),
+      firstFailedAt + RETRY_WINDOW,
+    ),
   });
-
-  return true;
 };
 
 const processReminder = async (client: Client, reminder: Reminder) => {
   const retry = retries.get(reminder.id);
+  const isLastAttempt = isLastRetry(retry);
   const deliveredId = saveDelivered(reminder, retry);
 
   if (deliveredId !== null) {
     try {
-      await deliverReminder(client, reminder, [
-        buildSnoozeButtons(deliveredId),
-      ]);
+      await deliverReminder(client, reminder, {
+        components: [buildSnoozeButtons(deliveredId)],
+        isLastAttempt,
+      });
     } catch (error) {
-      if (
-        isTemporaryError(error) &&
-        scheduleRetry(reminder.id, deliveredId, retry)
-      ) {
+      if (!isLastAttempt && isTemporaryError(error)) {
+        scheduleRetry(reminder.id, deliveredId, retry);
         logger.warn(
           `Failed to send reminder ${reminder.id}, trying again later:`,
           error,
