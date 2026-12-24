@@ -24,6 +24,7 @@ import {
   starboardMessages,
 } from '@/db/schema.js';
 import { logger } from '@/logger/index.js';
+import { isPrivateFrom } from '@/utils/channels.js';
 import { isSameEmoji } from '@/utils/emoji.js';
 import { truncateText } from '@/utils/messages.js';
 
@@ -64,6 +65,13 @@ const countStars = async (message: Message, emoji: string) => {
 
 const isDiscordError = (error: unknown, ...codes: RESTJSONErrorCodes[]) =>
   error instanceof DiscordAPIError && codes.some((code) => code === error.code);
+
+const isGoneError = (error: unknown) =>
+  isDiscordError(
+    error,
+    RESTJSONErrorCodes.UnknownChannel,
+    RESTJSONErrorCodes.UnknownMessage,
+  );
 
 const isTooLargeError = (error: unknown) =>
   isDiscordError(error, RESTJSONErrorCodes.RequestEntityTooLarge) ||
@@ -170,20 +178,18 @@ const updateEntry = async ({
     .where(eq(starboardMessages.id, entryId))
     .run();
 
-  const channel = await message.guild.channels.fetch(starboardChannelId);
-
-  if (!channel?.isTextBased()) {
-    return;
-  }
-
   let starboardMessage: Message;
 
   try {
+    const channel = await message.guild.channels.fetch(starboardChannelId);
+
+    if (!channel?.isTextBased()) return;
+
     starboardMessage = await channel.messages.fetch(starboardMessageId);
   } catch (error) {
-    // The post was deleted (by a moderator, whose removal should stick) or
-    // lives in a previous starboard channel: nothing to update.
-    if (isDiscordError(error, RESTJSONErrorCodes.UnknownMessage)) return;
+    // The post was deleted (by a moderator, whose removal should stick), on its
+    // own or with its channel: nothing to update.
+    if (isGoneError(error)) return;
 
     throw error;
   }
@@ -208,6 +214,9 @@ const createEntry = async (
 
   // Keep NSFW content out of a starboard channel that is not NSFW.
   if (isNsfwChannel(message.channel) && !isNsfwChannel(channel)) return;
+
+  // Keep messages from private channels away from people who cannot see them.
+  if (await isPrivateFrom(message.channel, channel)) return;
 
   const content = buildContent(message, starCount, emoji);
   const files = message.attachments.map((attachment) => attachment.url);
@@ -248,6 +257,7 @@ const createEntry = async (
         guildId: message.guildId,
         originalChannelId: message.channelId,
         originalMessageId: message.id,
+        starboardChannelId,
         starboardMessageId: starboardMessage.id,
         starCount,
       })
@@ -303,7 +313,7 @@ const syncStarboard = async ({
         emoji: entryEmoji,
         entryId: entry.id,
         message,
-        starboardChannelId,
+        starboardChannelId: entry.starboardChannelId ?? starboardChannelId,
         starboardMessageId: entry.starboardMessageId,
         starCount: entryStars,
       });
@@ -344,19 +354,20 @@ export const removeStarboardEntry = async (guild: Guild, messageId: string) => {
 
   db.delete(starboardMessages).where(eq(starboardMessages.id, entry.id)).run();
 
-  const config = getConfig(guild.id);
+  const starboardChannelId =
+    entry.starboardChannelId ?? getConfig(guild.id)?.starboardChannelId;
 
-  if (!config?.starboardChannelId) return;
+  if (!starboardChannelId) return;
 
   try {
-    const channel = await guild.channels.fetch(config.starboardChannelId);
+    const channel = await guild.channels.fetch(starboardChannelId);
 
     if (!channel?.isTextBased()) return;
 
     await channel.messages.delete(entry.starboardMessageId);
   } catch (error) {
-    // Already deleted, or posted in a previous starboard channel.
-    if (isDiscordError(error, RESTJSONErrorCodes.UnknownMessage)) return;
+    // Already deleted, on its own or with its channel.
+    if (isGoneError(error)) return;
 
     logger.error(
       `Failed to delete starboard post for message ${messageId}:`,

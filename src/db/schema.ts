@@ -78,6 +78,9 @@ export const starboardMessages = sqliteTable(
     id: integer('id').primaryKey({ autoIncrement: true }),
     originalChannelId: text('original_channel_id').notNull(),
     originalMessageId: text('original_message_id').notNull(),
+    // The channel the post is in; null for posts from before it was recorded,
+    // which are looked for in the current starboard channel.
+    starboardChannelId: text('starboard_channel_id'),
     starboardMessageId: text('starboard_message_id').notNull(),
     starCount: integer('star_count').notNull().default(0),
   },

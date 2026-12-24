@@ -51,6 +51,13 @@ const READ_ONLY_POST_CHANNEL = {
   SendMessagesInThreads: false,
 } as const satisfies PermissionOverwriteOptions;
 
+// SendMessages covers the text chat of voice and stage channels.
+const READ_ONLY_VOICE_CHANNEL = {
+  SendMessages: false,
+  Speak: false,
+  Stream: false,
+} as const satisfies PermissionOverwriteOptions;
+
 export const LOCKDOWN_PERMISSIONS = {
   [LOCKDOWN_TYPE.NoAccess]: {
     [ChannelType.GuildAnnouncement]: { ViewChannel: false },
@@ -64,20 +71,14 @@ export const LOCKDOWN_PERMISSIONS = {
     [ChannelType.GuildAnnouncement]: READ_ONLY_POST_CHANNEL,
     [ChannelType.GuildForum]: READ_ONLY_POST_CHANNEL,
     [ChannelType.GuildMedia]: READ_ONLY_POST_CHANNEL,
-    [ChannelType.GuildStageVoice]: {
-      Speak: false,
-      Stream: false,
-    },
+    [ChannelType.GuildStageVoice]: READ_ONLY_VOICE_CHANNEL,
     [ChannelType.GuildText]: {
       CreatePrivateThreads: false,
       CreatePublicThreads: false,
       SendMessages: false,
       SendMessagesInThreads: false,
     },
-    [ChannelType.GuildVoice]: {
-      Speak: false,
-      Stream: false,
-    },
+    [ChannelType.GuildVoice]: READ_ONLY_VOICE_CHANNEL,
   },
 } as const satisfies Record<
   LockdownType,
