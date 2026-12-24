@@ -8,12 +8,16 @@ import {
   type SlashCommandChannelOption,
   type SlashCommandIntegerOption,
 } from 'discord.js';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 
 import { MAX_MESSAGE_LENGTH } from '@/constants/discord.js';
 import { STAR_EMOJI } from '@/constants/starboard.js';
 import { db } from '@/db/index.js';
-import { guildConfig, starboardIgnoredChannels } from '@/db/schema.js';
+import {
+  guildConfig,
+  starboardIgnoredChannels,
+  starboardMessages,
+} from '@/db/schema.js';
 import { getCustomEmojiId, isEmoji } from '@/utils/emoji.js';
 import { truncateText } from '@/utils/messages.js';
 
@@ -115,6 +119,18 @@ export class ConfigCommand extends Subcommand {
         },
         target: guildConfig.guildId,
       });
+
+    // Posts from before their channel was recorded, in servers whose starboard
+    // was disabled at the time, are assumed to be in this channel.
+    await db
+      .update(starboardMessages)
+      .set({ starboardChannelId: channel.id })
+      .where(
+        and(
+          eq(starboardMessages.guildId, guildId),
+          isNull(starboardMessages.starboardChannelId),
+        ),
+      );
 
     await interaction.reply({
       content: `✅ Starboard channel set to <#${channel.id}>`,

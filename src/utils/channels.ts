@@ -1,30 +1,131 @@
 import {
   ChannelType,
+  DiscordAPIError,
+  type Guild,
   type GuildTextBasedChannel,
+  type NonThreadGuildBasedChannel,
+  OverwriteType,
   PermissionFlagsBits,
+  RESTJSONErrorCodes,
+  type Role,
 } from 'discord.js';
 
-// Whether people who can see `audience` may not be able to see `channel`, so
-// that copying a message there would reveal it. Channels open to @everyone are
-// never private, even when some role is denied access to them.
-export const isPrivateFrom = (
-  channel: GuildTextBasedChannel,
-  audience: GuildTextBasedChannel,
-) => {
-  if (channel.type === ChannelType.PrivateThread) return true;
+const { Administrator, ViewChannel } = PermissionFlagsBits;
 
+// Whether a member with exactly these roles, besides @everyone, can see the
+// channel. Follows Discord's order: server permissions, then the @everyone
+// overwrite, then those of all other roles together, where allowing wins.
+const canRolesView = (channel: NonThreadGuildBasedChannel, roles: Role[]) => {
   const { everyone } = channel.guild.roles;
-  const canView = (target: GuildTextBasedChannel, role: typeof everyone) =>
-    target.permissionsFor(role).has(PermissionFlagsBits.ViewChannel);
+  const overwrites = channel.permissionOverwrites.cache;
+  const roleOverwrites = roles
+    .filter((role) => role.id !== everyone.id)
+    .map((role) => overwrites.get(role.id));
 
-  return (
-    !canView(channel, everyone) &&
-    channel.guild.roles.cache.some(
+  if (roleOverwrites.some((overwrite) => overwrite?.allow.has(ViewChannel))) {
+    return true;
+  }
+
+  if (roleOverwrites.some((overwrite) => overwrite?.deny.has(ViewChannel))) {
+    return false;
+  }
+
+  const everyoneOverwrite = overwrites.get(everyone.id);
+
+  if (everyoneOverwrite?.allow.has(ViewChannel)) return true;
+  if (everyoneOverwrite?.deny.has(ViewChannel)) return false;
+
+  return [everyone, ...roles].some((role) => role.permissions.has(ViewChannel));
+};
+
+const fetchMember = async (guild: Guild, userId: string) => {
+  try {
+    // Cached members may have outdated roles, as the bot is not told about
+    // changes to them.
+    return await guild.members.fetch({ force: true, user: userId });
+  } catch (error) {
+    // The member left the server or deleted their account.
+    if (
+      error instanceof DiscordAPIError &&
+      (error.code === RESTJSONErrorCodes.UnknownMember ||
+        error.code === RESTJSONErrorCodes.UnknownUser)
+    ) {
+      return null;
+    }
+
+    throw error;
+  }
+};
+
+// Threads have the permissions of the channel they are in.
+const withoutThread = (channel: GuildTextBasedChannel) =>
+  channel.isThread() ? channel.parent : channel;
+
+// Whether someone who can see `target` may not be able to see `source`, so
+// that copying a message there would reveal it.
+export const isPrivateFrom = async (
+  source: GuildTextBasedChannel,
+  target: GuildTextBasedChannel,
+) => {
+  if (source.type === ChannelType.PrivateThread) return true;
+
+  const channel = withoutThread(source);
+  const audience = withoutThread(target);
+
+  if (channel === null || audience === null) return true;
+
+  const { guild } = channel;
+
+  // Administrators see everything, and roles of bots do not say what people
+  // can see.
+  const roles = guild.roles.cache
+    .filter(
       (role) =>
-        // Roles of bots do not say what people can see.
-        role.tags?.botId === undefined &&
-        canView(audience, role) &&
-        !canView(channel, role),
+        role.tags?.botId === undefined && !role.permissions.has(Administrator),
     )
+    .values()
+    .toArray();
+
+  // Two roles are enough to find any combination that sees only `audience`:
+  // one that shows it and one that hides `channel`.
+  const isHiddenFromRoles = roles.some((first, index) =>
+    roles
+      .slice(index)
+      .some(
+        (second) =>
+          canRolesView(audience, [first, second]) &&
+          !canRolesView(channel, [first, second]),
+      ),
   );
+
+  if (isHiddenFromRoles) return true;
+
+  // Overwrites for single members that show `audience` or hide `channel`.
+  const memberIds = new Set(
+    [
+      ...audience.permissionOverwrites.cache
+        .filter(({ allow }) => allow.has(ViewChannel))
+        .values(),
+      ...channel.permissionOverwrites.cache
+        .filter(({ deny }) => deny.has(ViewChannel))
+        .values(),
+    ]
+      .filter(({ type }) => type === OverwriteType.Member)
+      .map(({ id }) => id),
+  );
+
+  for (const memberId of memberIds) {
+    const member = await fetchMember(guild, memberId);
+
+    if (
+      member !== null &&
+      !member.user.bot &&
+      audience.permissionsFor(member).has(ViewChannel) &&
+      !channel.permissionsFor(member).has(ViewChannel)
+    ) {
+      return true;
+    }
+  }
+
+  return false;
 };

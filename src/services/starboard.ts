@@ -216,7 +216,7 @@ const createEntry = async (
   if (isNsfwChannel(message.channel) && !isNsfwChannel(channel)) return;
 
   // Keep messages from private channels away from people who cannot see them.
-  if (isPrivateFrom(message.channel, channel)) return;
+  if (await isPrivateFrom(message.channel, channel)) return;
 
   const content = buildContent(message, starCount, emoji);
   const files = message.attachments.map((attachment) => attachment.url);

@@ -1,7 +1,15 @@
-import { Collection, type Guild, type Message } from 'discord.js';
+import {
+  Collection,
+  type Guild,
+  type Message,
+  OverwriteType,
+  PermissionFlagsBits,
+  PermissionsBitField,
+} from 'discord.js';
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 
+import { ConfigCommand } from '@/commands/config.js';
 import { db } from '@/db/index.js';
 import {
   guildConfig,
@@ -70,7 +78,7 @@ const setup = (options: Options = {}) => {
         }),
     },
     nsfw: false,
-    permissionsFor: () => ({ has: () => true }),
+    permissionOverwrites: { cache: new Collection() },
     send: ({ content, embeds }: { content: string; embeds: unknown[] }) => {
       state.posts.push(content);
       state.embeds.push(embeds.length);
@@ -86,7 +94,11 @@ const setup = (options: Options = {}) => {
       });
     },
   };
-  const everyone = { tags: null };
+  const everyone = {
+    id: 'g',
+    permissions: new PermissionsBitField(PermissionFlagsBits.ViewChannel),
+    tags: null,
+  };
   const guild = {
     channels: {
       fetch: (id: string) => {
@@ -97,16 +109,43 @@ const setup = (options: Options = {}) => {
     id: 'g',
     roles: { cache: new Collection([['g', everyone]]), everyone },
   };
+  Object.assign(starboardChannel, { guild });
+  const channel = {
+    guild,
+    isThread: () => false,
+    nsfw: options.nsfw ?? false,
+    permissionOverwrites: {
+      cache: new Collection(
+        options.private === true
+          ? [
+              [
+                'g',
+                {
+                  allow: new PermissionsBitField(),
+                  deny: new PermissionsBitField(
+                    PermissionFlagsBits.ViewChannel,
+                  ),
+                  id: 'g',
+                  type: OverwriteType.Role,
+                },
+              ],
+            ]
+          : [],
+      ),
+    },
+  };
   const message = {
     attachments: [],
     author: { id: AUTHOR_ID, toString: () => `<@${AUTHOR_ID}>` },
-    channel: {
-      guild,
-      isThread: () => options.parentId !== undefined,
-      nsfw: options.nsfw ?? false,
-      parentId: options.parentId ?? null,
-      permissionsFor: () => ({ has: () => options.private !== true }),
-    },
+    channel:
+      options.parentId === undefined
+        ? channel
+        : {
+            guild,
+            isThread: () => true,
+            parent: channel,
+            parentId: options.parentId,
+          },
     channelId: options.channelId ?? 'c',
     content: options.content ?? 'hello',
     embeds: options.embeds ?? [],
@@ -248,6 +287,35 @@ test('keeps handling posts in a previous starboard channel', async () => {
   assert.equal(state.edits.length, 1);
   assert.deepEqual(state.deleted, ['post-1']);
   assert.deepEqual(state.fetchedChannels, ['sb', 'sb']);
+});
+
+test('assigns posts without a recorded channel to a newly set starboard', async () => {
+  const entry = { originalChannelId: 'c', starboardMessageId: 'p' };
+  db.insert(starboardMessages)
+    .values([
+      { ...entry, guildId: 'g', originalMessageId: 'm1' },
+      {
+        ...entry,
+        guildId: 'g',
+        originalMessageId: 'm2',
+        starboardChannelId: 'old',
+      },
+      { ...entry, guildId: 'other', originalMessageId: 'm3' },
+    ])
+    .run();
+  const interaction = {
+    guild: null,
+    guildId: 'g',
+    options: { getChannel: () => ({ id: 'new' }) },
+    reply: () => Promise.resolve(),
+  } as unknown as Parameters<ConfigCommand['chatInputStarboardChannel']>[0];
+
+  await ConfigCommand.prototype.chatInputStarboardChannel(interaction);
+
+  assert.deepEqual(
+    rows().map((row) => row.starboardChannelId),
+    ['new', 'old', null],
+  );
 });
 
 test('keeps long multi-line posts within the message limit', async () => {
