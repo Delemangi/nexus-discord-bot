@@ -8,6 +8,10 @@ export const MAX_DELETE_BUTTONS = 25;
 
 export const MAX_REMINDER_LENGTH = 1_000;
 
+// Keeps replies that quote these inputs within Discord's message limit.
+export const MAX_WHEN_LENGTH = 100;
+export const MAX_TIME_ZONE_LENGTH = 100;
+
 // Leaves headroom below Discord's 2000-character message limit for the header.
 export const MAX_LIST_LENGTH = 1_800;
 

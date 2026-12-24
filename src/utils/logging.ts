@@ -4,6 +4,9 @@ import {
 } from 'discord.js';
 import { format } from 'winston';
 
+// Options holding personal text, such as what a reminder is about.
+const PRIVATE_OPTIONS = new Set(['message']);
+
 export const formatOptions = (
   opts: readonly CommandInteractionOption[],
 ): string => {
@@ -23,6 +26,8 @@ export const formatOptions = (
 
   const formatted = opts
     .map((opt) => {
+      if (PRIVATE_OPTIONS.has(opt.name)) return `${opt.name}:[hidden]`;
+
       const value =
         opt.value ?? opt.channel?.name ?? opt.user?.tag ?? opt.role?.name;
       return `${opt.name}:${String(value)}`;

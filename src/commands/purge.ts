@@ -11,6 +11,7 @@ import {
   MAX_PURGE_FILTER_LENGTH,
   MIN_BULK_DELETE,
 } from '@/constants/purge.js';
+import { logger } from '@/logger/index.js';
 import { selectMessagesToPurge } from '@/utils/purge.js';
 
 export class PurgeCommand extends Command {
@@ -52,6 +53,8 @@ export class PurgeCommand extends Command {
 
     await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
 
+    let content: string;
+
     try {
       // Filters apply to the latest 100 messages, the most one bulk delete
       // can cover.
@@ -83,18 +86,17 @@ export class PurgeCommand extends Command {
 
       const plural = deleted === 1 ? '' : 's';
 
-      await interaction.editReply({
-        content:
-          deleted === 0 && notes.length === 0
-            ? `📭 No matching messages among the latest ${MAX_BULK_DELETE}.`
-            : `🗑️ Deleted **${deleted}** message${plural}.${suffix}`,
-      });
-    } catch {
-      await interaction.editReply({
-        content:
-          '❌ Failed to delete messages. Make sure I have the required permissions.',
-      });
+      content =
+        deleted === 0 && notes.length === 0
+          ? `📭 No matching messages among the latest ${MAX_BULK_DELETE}.`
+          : `🗑️ Deleted **${deleted}** message${plural}.${suffix}`;
+    } catch (error) {
+      logger.error(`Failed to purge messages in channel ${channel.id}:`, error);
+      content =
+        '❌ Failed to delete messages. Make sure I have the required permissions.';
     }
+
+    await interaction.editReply({ content });
   }
 
   override registerApplicationCommands(registry: Command.Registry) {

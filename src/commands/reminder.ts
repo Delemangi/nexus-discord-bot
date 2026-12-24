@@ -17,6 +17,8 @@ import {
   MAX_CHOICE_NAME_LENGTH,
   MAX_LIST_LENGTH,
   MAX_REMINDER_LENGTH,
+  MAX_TIME_ZONE_LENGTH,
+  MAX_WHEN_LENGTH,
   RECURRENCE_LABELS,
   REMINDER_RECURRENCE,
 } from '@/constants/reminder.js';
@@ -147,7 +149,7 @@ export class ReminderCommand extends Subcommand {
       .run();
 
     const relative = time(parsedDate, TimestampStyles.RelativeTime);
-    const full = time(parsedDate, TimestampStyles.LongDate);
+    const full = time(parsedDate, TimestampStyles.LongDateShortTime);
     // Only clock times ("at 3pm") depend on the timezone, not "in 2 hours".
     const tip =
       timeZone === undefined && hasClockTime(when)
@@ -290,6 +292,7 @@ export class ReminderCommand extends Subcommand {
                 .setDescription(
                   'When to remind you (e.g., "in 2 hours", "tomorrow at 3pm", "next monday")',
                 )
+                .setMaxLength(MAX_WHEN_LENGTH)
                 .setRequired(true),
             )
             .addStringOption((option) =>
@@ -330,6 +333,7 @@ export class ReminderCommand extends Subcommand {
               option
                 .setName('zone')
                 .setDescription('Your timezone, such as Europe/London')
+                .setMaxLength(MAX_TIME_ZONE_LENGTH)
                 .setAutocomplete(true),
             ),
         ),
