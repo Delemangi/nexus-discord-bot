@@ -112,20 +112,19 @@ test('does not end a lockdown that replaced the one that was due', async () => {
   assert.deepEqual(activeGuildIds(), ['g']);
 });
 
-test('does not lock channels created while a lockdown is ending', async () => {
-  const guild = createGuild('g', 50);
-  const session = addLockdown('g');
-  let isLocked = false;
+// Reports a new channel to the bot and tells whether the bot changed it.
+const createChannel = async (guild: Guild, id = 'new') => {
+  let isChanged = false;
   const channel = {
     client: { users: { cache: new Collection() } },
     guild,
-    guildId: 'g',
-    id: 'new',
+    guildId: guild.id,
+    id,
     parentId: null,
     permissionOverwrites: {
       cache: new Collection(),
       set: () => {
-        isLocked = true;
+        isChanged = true;
 
         return Promise.resolve();
       },
@@ -136,13 +135,36 @@ test('does not lock channels created while a lockdown is ending', async () => {
     LockdownChannelCreateListener.prototype,
   ) as LockdownChannelCreateListener;
 
-  await Promise.all([
+  await listener.run(channel);
+
+  return isChanged;
+};
+
+test('does not lock channels created while a lockdown is ending', async () => {
+  const guild = createGuild('g', 50);
+  const session = addLockdown('g');
+
+  const [, isChanged] = await Promise.all([
     endLockdown(guild, session, ADMIN),
-    listener.run(channel),
+    createChannel(guild),
   ]);
 
-  assert.equal(isLocked, false);
+  assert.equal(isChanged, false);
   assert.deepEqual(activeGuildIds(), []);
+});
+
+test('locks new channels once, and only until the lockdown is over', async () => {
+  const guild = createGuild('g');
+  addLockdown('g', { endsAt: new Date(Date.now() + 60_000) });
+
+  assert.equal(await createChannel(guild), true);
+  // Already locked when the lockdown started.
+  assert.equal(await createChannel(guild, 'c'), false);
+
+  db.delete(lockdownSessions).run();
+  addLockdown('g', { endsAt: new Date(Date.now() - 1_000) });
+
+  assert.equal(await createChannel(guild), false);
 });
 
 test('runs changes of one server in order, also after a failure', async () => {

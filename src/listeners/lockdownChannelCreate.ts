@@ -58,6 +58,21 @@ export class LockdownChannelCreateListener extends Listener {
 
     if (session === undefined) return;
 
+    // The lockdown is over and only waits to be ended.
+    if (session.endsAt !== null && session.endsAt.getTime() <= Date.now()) {
+      return;
+    }
+
+    // Channels created while the lockdown was starting may be locked already.
+    const isLocked =
+      db
+        .select()
+        .from(lockdownOverwrites)
+        .where(eq(lockdownOverwrites.channelId, channel.id))
+        .get() !== undefined;
+
+    if (isLocked) return;
+
     if (
       channel.parentId !== null &&
       session.excludedCategories.includes(channel.parentId)
