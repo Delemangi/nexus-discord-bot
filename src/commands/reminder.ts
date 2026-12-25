@@ -23,7 +23,8 @@ import {
   REMINDER_RECURRENCE,
 } from '@/constants/reminder.js';
 import { db } from '@/db/index.js';
-import { reminders } from '@/db/schema.js';
+import { type Reminder, reminders } from '@/db/schema.js';
+import { editReminder } from '@/services/reminderEdit.js';
 import { getUserTimeZone, setUserTimeZone } from '@/services/userSettings.js';
 import { joinWithinLimit, truncateText } from '@/utils/messages.js';
 import {
@@ -48,6 +49,61 @@ const formatDate = (date: Date, timeZone?: string) =>
     ...(timeZone !== undefined && { timeZone }),
   }).format(date);
 
+const NO_REPEAT = 'none';
+
+const REPEAT_CHOICES = Object.entries(RECURRENCE_LABELS).map(
+  ([value, label]) => ({ name: label, value }),
+);
+
+const getRecurrence = (value: null | string) =>
+  Object.values(REMINDER_RECURRENCE).find((recurrence) => recurrence === value);
+
+// Reads when to send a reminder, or explains why that is not possible.
+const readWhen = (when: string, timeZone: string | undefined) => {
+  const date = parseReminderTime(when, new Date(), timeZone);
+
+  if (date === null) {
+    return {
+      error: `❌ I couldn't understand "${when}". Try something like "in 2 hours", "tomorrow at 3pm", or "next monday".`,
+    };
+  }
+
+  return date.getTime() <= Date.now()
+    ? { error: '❌ The reminder time must be in the future.' }
+    : { date };
+};
+
+// Confirms a new or changed reminder. `when` is the time as the user wrote it.
+const buildConfirmation = (
+  { message, recurrence, remindAt }: Reminder,
+  {
+    intro,
+    timeZone,
+    when,
+  }: {
+    intro: string;
+    timeZone: string | undefined;
+    when: null | string;
+  },
+) => {
+  const relative = time(remindAt, TimestampStyles.RelativeTime);
+  const full = time(remindAt, TimestampStyles.LongDateShortTime);
+  // Only clock times ("at 3pm") depend on the timezone, not "in 2 hours".
+  const tip =
+    timeZone === undefined && when !== null && hasClockTime(when)
+      ? '\n-# Times are read in the server timezone. Set yours with `/reminder timezone`.'
+      : '';
+  const repeats =
+    recurrence === null ? '' : `, then ${RECURRENCE_LABELS[recurrence]}`;
+  const prefix = `✅ ${intro} ${relative} (${full})${repeats}:\n`;
+  const quote = truncateText(
+    `> ${message.replaceAll('\n', '\n> ')}`,
+    MAX_MESSAGE_LENGTH - prefix.length - tip.length,
+  );
+
+  return `${prefix}${quote}${tip}`;
+};
+
 export class ReminderCommand extends Subcommand {
   constructor(context: Subcommand.LoaderContext, options: Subcommand.Options) {
     super(context, {
@@ -58,6 +114,10 @@ export class ReminderCommand extends Subcommand {
         {
           chatInputRun: 'chatInputCreate',
           name: 'create',
+        },
+        {
+          chatInputRun: 'chatInputEdit',
+          name: 'edit',
         },
         {
           chatInputRun: 'chatInputList',
@@ -112,59 +172,39 @@ export class ReminderCommand extends Subcommand {
   async chatInputCreate(interaction: Subcommand.ChatInputCommandInteraction) {
     const message = interaction.options.getString('message', true);
     const when = interaction.options.getString('when', true);
-    const recurrence = Object.values(REMINDER_RECURRENCE).find(
-      (value) => value === interaction.options.getString('repeat'),
-    );
+    const recurrence = getRecurrence(interaction.options.getString('repeat'));
     const timeZone = getUserTimeZone(interaction.user.id);
+    const { date, error } = readWhen(when, timeZone);
 
-    const parsedDate = parseReminderTime(when, new Date(), timeZone);
-
-    if (parsedDate === null) {
+    if (date === undefined) {
       await interaction.reply({
-        content: `❌ I couldn't understand "${when}". Try something like "in 2 hours", "tomorrow at 3pm", or "next monday".`,
+        content: error,
         flags: [MessageFlags.Ephemeral],
       });
       return;
     }
 
-    if (parsedDate.getTime() <= Date.now()) {
-      await interaction.reply({
-        content: '❌ The reminder time must be in the future.',
-        flags: [MessageFlags.Ephemeral],
-      });
-      return;
-    }
-
-    db.insert(reminders)
+    const reminder = db
+      .insert(reminders)
       .values({
         channelId: interaction.channelId,
         guildId: interaction.guildId,
         message,
         recurrence: recurrence ?? null,
-        recurrenceAnchor: recurrence === undefined ? null : parsedDate,
-        remindAt: parsedDate,
+        recurrenceAnchor: recurrence === undefined ? null : date,
+        remindAt: date,
         timezone: timeZone ?? null,
         userId: interaction.user.id,
       })
-      .run();
-
-    const relative = time(parsedDate, TimestampStyles.RelativeTime);
-    const full = time(parsedDate, TimestampStyles.LongDateShortTime);
-    // Only clock times ("at 3pm") depend on the timezone, not "in 2 hours".
-    const tip =
-      timeZone === undefined && hasClockTime(when)
-        ? '\n-# Times are read in the server timezone. Set yours with `/reminder timezone`.'
-        : '';
-    const repeats =
-      recurrence === undefined ? '' : `, then ${RECURRENCE_LABELS[recurrence]}`;
-    const prefix = `✅ I'll remind you ${relative} (${full})${repeats}:\n`;
-    const quote = truncateText(
-      `> ${message.replaceAll('\n', '\n> ')}`,
-      MAX_MESSAGE_LENGTH - prefix.length - tip.length,
-    );
+      .returning()
+      .get();
 
     await interaction.reply({
-      content: `${prefix}${quote}${tip}`,
+      content: buildConfirmation(reminder, {
+        intro: "I'll remind you",
+        timeZone,
+        when,
+      }),
       flags: [MessageFlags.Ephemeral],
     });
   }
@@ -208,6 +248,63 @@ export class ReminderCommand extends Subcommand {
       content: deletePromptContent(userReminders.length),
       flags: [MessageFlags.Ephemeral],
     });
+  }
+
+  async chatInputEdit(interaction: Subcommand.ChatInputCommandInteraction) {
+    const id = interaction.options.getInteger('reminder', true);
+    const message = interaction.options.getString('message');
+    const when = interaction.options.getString('when');
+    const repeat = interaction.options.getString('repeat');
+
+    const reply = async (content: string) => {
+      await interaction.reply({ content, flags: [MessageFlags.Ephemeral] });
+    };
+
+    if (message === null && when === null && repeat === null) {
+      await reply('❌ Choose what to change: `message`, `when` or `repeat`.');
+      return;
+    }
+
+    const timeZone = getUserTimeZone(interaction.user.id);
+    const newTime = when === null ? null : readWhen(when, timeZone);
+
+    if (newTime?.error !== undefined) {
+      await reply(newTime.error);
+      return;
+    }
+
+    const result = editReminder(
+      {
+        id,
+        userId: interaction.user.id,
+        ...(timeZone !== undefined && { timeZone }),
+      },
+      {
+        ...(message !== null && { message }),
+        ...(repeat !== null && { recurrence: getRecurrence(repeat) ?? null }),
+        ...(newTime !== null && { remindAt: newTime.date }),
+      },
+    );
+
+    if (result.status === 'due') {
+      await reply(
+        '❌ That reminder is already due. To change it, also give it a new time with `when`.',
+      );
+      return;
+    }
+
+    if (result.status === 'not-found') {
+      await reply('❌ That reminder does not exist or is not yours.');
+      return;
+    }
+
+    await reply(
+      buildConfirmation(result.reminder, {
+        intro: "Reminder updated. I'll remind you",
+        timeZone,
+        when,
+      }),
+    );
   }
 
   async chatInputList(interaction: Subcommand.ChatInputCommandInteraction) {
@@ -299,11 +396,41 @@ export class ReminderCommand extends Subcommand {
               option
                 .setName('repeat')
                 .setDescription('Repeat the reminder from then on')
+                .addChoices(REPEAT_CHOICES),
+            ),
+        )
+        .addSubcommand((subcommand) =>
+          subcommand
+            .setName('edit')
+            .setDescription('Change the text, time or repeat of a reminder')
+            .addIntegerOption((option) =>
+              option
+                .setName('reminder')
+                .setDescription('The reminder to change')
+                .setAutocomplete(true)
+                .setRequired(true),
+            )
+            .addStringOption((option) =>
+              option
+                .setName('message')
+                .setDescription('The new text')
+                .setMaxLength(MAX_REMINDER_LENGTH),
+            )
+            .addStringOption((option) =>
+              option
+                .setName('when')
+                .setDescription(
+                  'The new time (e.g., "in 2 hours", "tomorrow at 3pm", "next monday")',
+                )
+                .setMaxLength(MAX_WHEN_LENGTH),
+            )
+            .addStringOption((option) =>
+              option
+                .setName('repeat')
+                .setDescription('How to repeat the reminder')
                 .addChoices(
-                  Object.entries(RECURRENCE_LABELS).map(([value, label]) => ({
-                    name: label,
-                    value,
-                  })),
+                  { name: "don't repeat", value: NO_REPEAT },
+                  ...REPEAT_CHOICES,
                 ),
             ),
         )
