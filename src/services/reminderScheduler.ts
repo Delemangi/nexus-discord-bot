@@ -5,7 +5,7 @@ import {
   time,
   TimestampStyles,
 } from 'discord.js';
-import { eq, lt, lte } from 'drizzle-orm';
+import { and, eq, lt, lte } from 'drizzle-orm';
 
 import { buildSnoozeButtons } from '@/components/reminder.js';
 import { MAX_MESSAGE_LENGTH } from '@/constants/discord.js';
@@ -219,15 +219,18 @@ const processReminder = async (client: Client, reminder: Reminder) => {
       ? null
       : getNextRemindAt({ ...reminder, recurrence: reminder.recurrence });
 
+  // Reminders given a new time while they were being sent keep it.
+  const isUnchanged = and(
+    eq(reminders.id, reminder.id),
+    eq(reminders.remindAt, reminder.remindAt),
+  );
+
   // One-off reminders, and repeats that cannot be rescheduled (which would
   // otherwise be sent again on every check), are removed.
   if (remindAt === null) {
-    db.delete(reminders).where(eq(reminders.id, reminder.id)).run();
+    db.delete(reminders).where(isUnchanged).run();
   } else {
-    db.update(reminders)
-      .set({ remindAt })
-      .where(eq(reminders.id, reminder.id))
-      .run();
+    db.update(reminders).set({ remindAt }).where(isUnchanged).run();
   }
 };
 

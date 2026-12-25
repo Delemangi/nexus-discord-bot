@@ -21,6 +21,7 @@ The database is created in `data/` and migrated automatically on startup.
 ### Reminders
 
 - `/reminder create message:"..." when:"in 2 hours" [repeat]` - Create a reminder, optionally repeating every day, weekday, week or month; delivered reminders can be snoozed
+- `/reminder edit reminder:... [message] [when] [repeat]` - Change the text, time or repeat of a reminder
 - `/reminder list` - List your reminders
 - `/reminder delete [reminder]` - Delete a reminder (pick one, or leave empty for buttons)
 - `/reminder timezone [zone]` - View or set your timezone for reminder times

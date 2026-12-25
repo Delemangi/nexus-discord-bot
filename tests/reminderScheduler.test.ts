@@ -45,6 +45,7 @@ const createClient = (
     channelError?: () => Error;
     dmError?: () => Error;
     failingChannel?: string;
+    onSend?: () => void;
     sendDelay?: number;
   } = {},
 ) =>
@@ -65,6 +66,7 @@ const createClient = (
             content: string;
           }) => {
             await sleep(options.sendDelay ?? 0);
+            options.onSend?.();
             sent.push({ content, to: `channel:${id}` });
             componentCounts.push(components.length);
           },
@@ -189,6 +191,25 @@ test('reschedules repeating reminders instead of deleting them', async () => {
     due.getTime() + 24 * 60 * 60 * 1_000,
   );
   assert.match(onlySent(sent).content, REPEATS_NOTE);
+});
+
+test('keeps a new time given while the reminder is being sent', async () => {
+  const sent: Sent[] = [];
+  const remindAt = new Date(Math.floor(Date.now() / 1_000) * 1_000 + 3_600_000);
+  const onSend = () => {
+    db.update(reminders).set({ remindAt }).run();
+  };
+
+  for (const recurrence of [null, 'daily'] as const) {
+    addReminder({ recurrence, timezone: 'UTC' });
+    await runOnce(createClient(sent, { onSend }));
+
+    const [reminder] = db.select().from(reminders).all();
+    assert.equal(reminder?.remindAt.getTime(), remindAt.getTime());
+    db.delete(reminders).run();
+  }
+
+  assert.equal(sent.length, 2);
 });
 
 test('forgets delivered reminders once they can no longer be snoozed', async () => {
