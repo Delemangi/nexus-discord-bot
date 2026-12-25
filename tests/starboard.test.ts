@@ -16,7 +16,12 @@ import {
   starboardIgnoredChannels,
   starboardMessages,
 } from '@/db/schema.js';
-import { removeStarboardEntry, updateStarboard } from '@/services/starboard.js';
+import { StarboardMessageUpdateListener } from '@/listeners/starboardMessageUpdate.js';
+import {
+  refreshStarboardEntry,
+  removeStarboardEntry,
+  updateStarboard,
+} from '@/services/starboard.js';
 import {
   getTopAuthors,
   getTopMessages,
@@ -33,7 +38,23 @@ const SIX_STARS = /^⭐ \*\*6\*\*/u;
 const CUSTOM_EMOJI = '<:pog:123456789012345678>';
 const CUSTOM_HEADER = /^<:pog:123456789012345678> \*\*3\*\*/u;
 
+type File = { id: string; name: string; size: number; url: string };
+
+const files = (...sizes: number[]) =>
+  new Collection<string, File>(
+    sizes.map((size) => [
+      `f${size}`,
+      {
+        id: `f${size}`,
+        name: `${size}.png`,
+        size,
+        url: `https://cdn/f${size}`,
+      },
+    ]),
+  );
+
 type Options = {
+  attachments?: Collection<string, File>;
   authorStarred?: boolean;
   channelId?: string;
   content?: string;
@@ -55,6 +76,7 @@ type Options = {
 const setup = (options: Options = {}) => {
   const state = {
     deleted: [] as string[],
+    editOptions: [] as Array<{ attachments?: unknown; embeds?: unknown }>,
     edits: [] as string[],
     embeds: [] as number[],
     fetchedChannels: [] as string[],
@@ -71,10 +93,13 @@ const setup = (options: Options = {}) => {
       },
       fetch: () =>
         Promise.resolve({
-          edit: ({ content }: { content: string }) => {
+          attachments: options.attachments ?? files(),
+          edit: ({ content, ...rest }: { content: string }) => {
             state.edits.push(content);
+            state.editOptions.push(rest);
             return Promise.resolve();
           },
+          embeds: options.embeds ?? [],
         }),
     },
     nsfw: false,
@@ -135,7 +160,7 @@ const setup = (options: Options = {}) => {
     },
   };
   const message = {
-    attachments: [],
+    attachments: options.attachments ?? files(),
     author: { id: AUTHOR_ID, toString: () => `<@${AUTHOR_ID}>` },
     channel:
       options.parentId === undefined
@@ -231,6 +256,140 @@ test('posts only once for simultaneous reactions', async () => {
 
   assert.equal(state.posts.length, 1);
   assert.equal(rows().length, 1);
+});
+
+test('updates the post when the message is edited', async () => {
+  const { message, state } = setup({
+    attachments: files(1, 2),
+    embeds: [{ data: { type: 'rich' } }],
+  });
+
+  await updateStarboard(message, true);
+  Object.assign(message, {
+    // One file is removed and another added.
+    attachments: files(2, 3),
+    content: 'changed',
+    embeds: [],
+  });
+  await refreshStarboardEntry(message);
+
+  assert.equal(state.posts.length, 1);
+  assert.ok(state.edits[0]?.endsWith('\n> changed'));
+  assert.partialDeepStrictEqual(state.editOptions[0], {
+    attachments: [{ id: 'f2' }],
+    embeds: [],
+  });
+});
+
+test('leaves files and link previews alone when only the text changes', async () => {
+  const { message, state } = setup({
+    attachments: files(1),
+    embeds: [{ data: { type: 'link' } }],
+  });
+  await updateStarboard(message, true);
+
+  Object.assign(message, { content: 'changed' });
+  await refreshStarboardEntry(message);
+
+  assert.ok(state.edits[0]?.endsWith('\n> changed'));
+  assert.deepEqual(Object.keys(state.editOptions[0] ?? {}), [
+    'allowedMentions',
+  ]);
+});
+
+test('removes one of two files with the same size', async () => {
+  const file = { size: 5, url: 'https://cdn/f' };
+  const attachments = new Collection([
+    ['a', { ...file, id: 'a', name: 'a.png' }],
+    ['b', { ...file, id: 'b', name: 'b.png' }],
+  ]);
+  const { message, state } = setup({ attachments });
+  await updateStarboard(message, true);
+
+  Object.assign(message, {
+    attachments: attachments.filter((_, id) => id === 'b'),
+  });
+  await refreshStarboardEntry(message);
+
+  assert.partialDeepStrictEqual(state.editOptions[0], {
+    attachments: [{ id: 'b' }],
+  });
+});
+
+test('ignores edits of messages that are not on the starboard', async (t) => {
+  const { message, state } = setup();
+  const fetch = t.mock.method(message, 'fetch');
+
+  await refreshStarboardEntry(message);
+
+  assert.equal(fetch.mock.callCount(), 0);
+  assert.equal(state.posts.length, 0);
+});
+
+test('stops updating posts once the channel is private or NSFW', async () => {
+  for (const change of [{ private: true }, { nsfw: true }]) {
+    const { message, state } = setup();
+    await updateStarboard(message, true);
+
+    const changed = setup({ ...change, content: 'secret', stars: 5 });
+    await refreshStarboardEntry(changed.message);
+    await updateStarboard(changed.message, false);
+
+    assert.equal(state.posts.length, 1);
+    assert.deepEqual(changed.state.edits, []);
+    db.delete(starboardMessages).run();
+  }
+});
+
+test('keeps updating posts of messages in the new starboard channel', async () => {
+  const { message, state } = setup({ channelId: 'new' });
+  await updateStarboard(message, true);
+  db.update(guildConfig).set({ starboardChannelId: 'new' }).run();
+
+  Object.assign(message, { content: 'changed' });
+  await refreshStarboardEntry(message);
+
+  assert.ok(state.edits[0]?.endsWith('\n> changed'));
+
+  // Other messages in it still get no post.
+  db.delete(starboardMessages).run();
+  await updateStarboard(message, true);
+  assert.equal(state.posts.length, 1);
+});
+
+test('reacts to edits only, not to pins and link previews', async () => {
+  const { message, state } = setup();
+  await updateStarboard(message, true);
+  const listener = Object.create(
+    StarboardMessageUpdateListener.prototype,
+  ) as StarboardMessageUpdateListener;
+  const at = (editedTimestamp: null | number) =>
+    Object.assign(Object.create(message) as Message, { editedTimestamp });
+
+  await listener.run(at(null), at(null));
+  await listener.run(at(1), at(1));
+  assert.equal(state.edits.length, 0);
+
+  await listener.run(at(1), at(2));
+  assert.equal(state.edits.length, 1);
+});
+
+test('applies an edit made while the post is being created', async () => {
+  const edited: { message?: Message; run?: Promise<void> } = {};
+  const { message, state } = setup({
+    onSend: () => {
+      assert.ok(edited.message);
+      Object.assign(edited.message, { content: 'changed' });
+      edited.run = refreshStarboardEntry(edited.message);
+    },
+  });
+  edited.message = message;
+
+  await updateStarboard(message, true);
+  await edited.run;
+
+  assert.ok(state.posts[0]?.endsWith('\n> hello'));
+  assert.ok(state.edits[0]?.endsWith('\n> changed'));
 });
 
 test('deletes its post when another one was saved first', async () => {
