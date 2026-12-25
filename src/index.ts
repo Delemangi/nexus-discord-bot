@@ -11,6 +11,7 @@ import { Events, GatewayIntentBits, Partials } from 'discord.js';
 import { closeDatabase } from '@/db/index.js';
 import { logger } from '@/logger/index.js';
 import { SapphireLogger } from '@/logger/sapphire.js';
+import { startLockdownScheduler } from '@/services/lockdown.js';
 import { startReminderScheduler } from '@/services/reminderScheduler.js';
 
 const token = process.env['TOKEN'];
@@ -43,7 +44,10 @@ const stopHandlers: Array<() => Promise<void>> = [];
 
 client.once(Events.ClientReady, (readyClient) => {
   logger.info(`✅ Bot logged in as ${readyClient.user.tag}`);
-  stopHandlers.push(startReminderScheduler(client));
+  stopHandlers.push(
+    startReminderScheduler(client),
+    startLockdownScheduler(readyClient),
+  );
 });
 
 const shutdown = async (signal: string) => {

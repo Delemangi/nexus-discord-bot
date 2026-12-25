@@ -29,7 +29,7 @@ The database is created in `data/` and migrated automatically on startup.
 ### Moderation
 
 - `/purge count:50 [user] [bots] [contains]` - Bulk delete messages (1-100, requires Manage Messages), optionally only from a user, from bots, or containing some text; pinned messages are kept
-- `/lockdown activate` - Lock the server's channels, as no access or read-only, optionally excluding some channels, categories and roles (requires Administrator)
+- `/lockdown activate [duration]` - Lock the server's channels, as no access or read-only, optionally excluding some channels, categories and roles, and ending by itself after a while (requires Administrator)
 - `/lockdown deactivate` - End the lockdown and restore the previous permissions
 - `/lockdown status` - View the active lockdown
 - `/timeout duration:30` - Timeout yourself for a specified duration

@@ -16,6 +16,7 @@ export type LockdownChannelPlan = {
 };
 
 export type LockdownSelections = {
+  durationMinutes?: number;
   excludedCategories?: string[];
   excludedChannels?: string[];
   excludedRoles?: string[];
