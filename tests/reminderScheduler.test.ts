@@ -1,4 +1,5 @@
 import { type Client, DiscordAPIError, HTTPError } from 'discord.js';
+import { eq } from 'drizzle-orm';
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -210,6 +211,59 @@ test('keeps a new time given while the reminder is being sent', async () => {
   }
 
   assert.equal(sent.length, 2);
+});
+
+test('skips reminders moved or deleted while an earlier one is sent', async () => {
+  const sent: Sent[] = [];
+  const later = new Date(Date.now() + 3_600_000);
+  addReminder({ message: 'first' });
+  addReminder({ message: 'moved' });
+  addReminder({ message: 'deleted' });
+  const onSend = () => {
+    db.update(reminders)
+      .set({ remindAt: later })
+      .where(eq(reminders.message, 'moved'))
+      .run();
+    db.delete(reminders).where(eq(reminders.message, 'deleted')).run();
+  };
+
+  await runOnce(createClient(sent, { onSend }));
+
+  assert.ok(onlySent(sent).content.endsWith('first'));
+  assert.deepEqual(
+    db
+      .select()
+      .from(reminders)
+      .all()
+      .map(({ message }) => message),
+    ['moved'],
+  );
+});
+
+test('forgets the retry of a reminder given a new time', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+
+  const sent: Sent[] = [];
+  addReminder();
+  await runOnce(
+    createClient(sent, { channelError: serverError, failingChannel: 'c' }),
+  );
+
+  // Due by the next check, long before the retry would be.
+  db.update(reminders)
+    .set({ message: 'changed', remindAt: new Date(Date.now() + 5_000) })
+    .run();
+  t.mock.timers.tick(10_000);
+  await runOnce(createClient(sent));
+
+  assert.ok(onlySent(sent).content.endsWith('changed'));
+  assert.ok(
+    db
+      .select()
+      .from(deliveredReminders)
+      .all()
+      .some(({ message }) => message === 'changed'),
+  );
 });
 
 test('forgets delivered reminders once they can no longer be snoozed', async () => {

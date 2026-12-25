@@ -31,6 +31,8 @@ type Retry = {
   deliveredId: number;
   firstFailedAt: number;
   nextAttemptAt: number;
+  // When the reminder was due; it may have been given a new time since.
+  remindAt: number;
 };
 
 // Reminders whose delivery failed for a temporary reason, by reminder ID. Kept
@@ -165,7 +167,7 @@ const isLastRetry = (retry: Retry | undefined) =>
 // Plans another attempt after a temporary failure, the last one at the end of
 // the retry window.
 const scheduleRetry = (
-  reminderId: number,
+  reminder: Reminder,
   deliveredId: number,
   retry: Retry | undefined,
 ) => {
@@ -173,7 +175,7 @@ const scheduleRetry = (
   const attempts = (retry?.attempts ?? 0) + 1;
   const firstFailedAt = retry?.firstFailedAt ?? now;
 
-  retries.set(reminderId, {
+  retries.set(reminder.id, {
     attempts,
     deliveredId,
     firstFailedAt,
@@ -181,6 +183,7 @@ const scheduleRetry = (
       now + Math.min(RETRY_BASE_DELAY * 2 ** (attempts - 1), RETRY_MAX_DELAY),
       firstFailedAt + RETRY_WINDOW,
     ),
+    remindAt: reminder.remindAt.getTime(),
   });
 };
 
@@ -197,7 +200,7 @@ const processReminder = async (client: Client, reminder: Reminder) => {
       });
     } catch (error) {
       if (!isLastAttempt && isTemporaryError(error)) {
-        scheduleRetry(reminder.id, deliveredId, retry);
+        scheduleRetry(reminder, deliveredId, retry);
         logger.warn(
           `Failed to send reminder ${reminder.id}, trying again later:`,
           error,
@@ -240,18 +243,29 @@ const processReminders = async (client: Client) => {
     .from(reminders)
     .where(lte(reminders.remindAt, new Date()));
 
-  // Forget retries of reminders that were deleted in the meantime.
-  const dueIds = new Set(dueReminders.map(({ id }) => id));
+  // Forget retries of reminders that were deleted or given a new time.
+  const dueTimes = new Map(
+    dueReminders.map(({ id, remindAt }) => [id, remindAt.getTime()]),
+  );
 
-  for (const id of retries.keys()) {
-    if (!dueIds.has(id)) retries.delete(id);
+  for (const [id, { remindAt }] of retries) {
+    if (dueTimes.get(id) !== remindAt) retries.delete(id);
   }
 
   try {
-    for (const reminder of dueReminders) {
-      const nextAttemptAt = retries.get(reminder.id)?.nextAttemptAt ?? 0;
+    for (const { id } of dueReminders) {
+      const nextAttemptAt = retries.get(id)?.nextAttemptAt ?? 0;
 
       if (nextAttemptAt > Date.now()) continue;
+
+      // It may have been changed or deleted while earlier ones were being sent.
+      const reminder = db
+        .select()
+        .from(reminders)
+        .where(and(eq(reminders.id, id), lte(reminders.remindAt, new Date())))
+        .get();
+
+      if (reminder === undefined) continue;
 
       await processReminder(client, reminder);
     }

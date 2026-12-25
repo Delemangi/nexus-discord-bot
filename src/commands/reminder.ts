@@ -288,7 +288,7 @@ export class ReminderCommand extends Subcommand {
 
     if (result.status === 'due') {
       await reply(
-        '❌ That reminder is already being sent. To change it, also give it a new time with `when`.',
+        '❌ That reminder is already due. To change it, also give it a new time with `when`.',
       );
       return;
     }
