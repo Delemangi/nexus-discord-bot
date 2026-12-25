@@ -15,28 +15,20 @@ import {
 import { db } from '@/db/index.js';
 import { lockdownOverwrites, lockdownSessions } from '@/db/schema.js';
 import { logger } from '@/logger/index.js';
-import {
-  buildLockdownChannelPlan,
-  buildRestoredOverwrites,
-  lockdownReason,
-} from '@/utils/lockdown.js';
-
-const isLockdownActive = (guildId: string) =>
-  db
-    .select()
-    .from(lockdownSessions)
-    .where(eq(lockdownSessions.guildId, guildId))
-    .get() !== undefined;
+import { withLockdownLock } from '@/services/lockdown.js';
+import { buildLockdownChannelPlan, lockdownReason } from '@/utils/lockdown.js';
 
 const allowedChannelTypes = new Set<ChannelType>(
   ALLOWED_LOCKDOWN_CHANNEL_TYPES,
 );
 
+type LockableChannel = NonThreadGuildBasedChannel & {
+  type: AllowedLockdownChannelType;
+};
+
 const isLockable = (
   channel: NonThreadGuildBasedChannel,
-): channel is NonThreadGuildBasedChannel & {
-  type: AllowedLockdownChannelType;
-} => allowedChannelTypes.has(channel.type);
+): channel is LockableChannel => allowedChannelTypes.has(channel.type);
 
 // Channels created while a lockdown is active are locked the same way, and
 // restored with the rest when it ends.
@@ -51,6 +43,13 @@ export class LockdownChannelCreateListener extends Listener {
   async run(channel: NonThreadGuildBasedChannel) {
     if (!isLockable(channel)) return;
 
+    // Waits for a lockdown that is starting or ending.
+    await withLockdownLock(channel.guildId, async () =>
+      this.lockChannel(channel),
+    );
+  }
+
+  private async lockChannel(channel: LockableChannel) {
     const session = db
       .select()
       .from(lockdownSessions)
@@ -96,18 +95,6 @@ export class LockdownChannelCreateListener extends Listener {
             'unknown user',
         }),
       );
-
-      // The lockdown may have ended while the channel was being locked, which
-      // also removed its saved overwrites; undo the lock right away.
-      if (!isLockdownActive(channel.guildId)) {
-        await channel.permissionOverwrites.set(
-          buildRestoredOverwrites(
-            channel.permissionOverwrites.cache.values(),
-            overwriteRows.map((row) => ({ ...row })),
-          ),
-          'Lockdown ended while the channel was being locked',
-        );
-      }
     } catch (error) {
       logger.error(`Failed to lock new channel ${channel.id}:`, error);
 

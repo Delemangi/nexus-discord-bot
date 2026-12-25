@@ -21,11 +21,39 @@ export type EndLockdownResult =
   | { failedCount: number; status: 'partial' }
   | { status: 'busy' }
   | { status: 'cleanup-failed' }
-  | { status: 'ended' };
+  | { status: 'ended' }
+  // It had already ended, and a new one may have started since.
+  | { status: 'gone' };
 
-// Servers whose lockdown is being ended, so that a manual and an automatic end
-// cannot overlap: the slower one could remove a lockdown started in between.
+// Servers whose lockdown is being ended.
 const endingGuildIds = new Set<string>();
+
+// The last lockdown change of each server that has one in progress.
+const changes = new Map<string, Promise<unknown>>();
+
+// Runs changes to the lockdown of a server one after another. Overlapping ones
+// could change channels after their saved permissions were removed, leaving
+// them locked for good.
+export const withLockdownLock = async <T>(
+  guildId: string,
+  change: () => Promise<T>,
+): Promise<T> => {
+  const previous = changes.get(guildId);
+  const current = (async () => {
+    // A failure of the previous change is reported by whoever started it.
+    await Promise.allSettled([previous]);
+
+    return change();
+  })();
+
+  changes.set(guildId, current);
+
+  try {
+    return await current;
+  } finally {
+    if (changes.get(guildId) === current) changes.delete(guildId);
+  }
+};
 
 const restoreChannels = async (
   guild: Guild,
@@ -48,20 +76,29 @@ const restoreChannels = async (
           savedOverwrites.some((o) => o.channelId === channel.id),
       )
       .map(async (channel) => {
-        await channel.permissionOverwrites.set(
-          buildRestoredOverwrites(
-            channel.permissionOverwrites.cache.values(),
-            savedOverwrites.filter(
-              (overwrite) => overwrite.channelId === channel.id,
+        try {
+          await channel.permissionOverwrites.set(
+            buildRestoredOverwrites(
+              channel.permissionOverwrites.cache.values(),
+              savedOverwrites.filter(
+                (overwrite) => overwrite.channelId === channel.id,
+              ),
             ),
-          ),
-          lockdownReason({
-            ...(session.reason !== null && { reason: session.reason }),
-            type: 'deactivation',
-            userId: user.id,
-            username: user.username,
-          }),
-        );
+            lockdownReason({
+              ...(session.reason !== null && { reason: session.reason }),
+              type: 'deactivation',
+              userId: user.id,
+              username: user.username,
+            }),
+          );
+        } catch (error) {
+          logger.error(
+            `Failed to restore channel ${channel.id} in guild ${guild.id}:`,
+            error,
+          );
+
+          throw error;
+        }
 
         return channel.id;
       }),
@@ -72,10 +109,6 @@ const restoreChannels = async (
     .map((r) => r.value);
 
   const failedCount = results.length - succeededChannelIds.length;
-
-  if (failedCount > 0) {
-    logger.error(`Failed to restore overwrites for ${failedCount} channel(s).`);
-  }
 
   try {
     await (failedCount === 0
@@ -101,6 +134,15 @@ const restoreChannels = async (
     : { failedCount, status: 'partial' };
 };
 
+// Whether the lockdown is still the active one of its server.
+const isCurrent = ({ createdAt, guildId }: LockdownSession) =>
+  db
+    .select()
+    .from(lockdownSessions)
+    .where(eq(lockdownSessions.guildId, guildId))
+    .get()
+    ?.createdAt.getTime() === createdAt.getTime();
+
 // Restores the permissions from before the lockdown. Channels that fail stay
 // saved, so that ending the lockdown can be tried again.
 export const endLockdown = async (
@@ -113,7 +155,11 @@ export const endLockdown = async (
   endingGuildIds.add(guild.id);
 
   try {
-    return await restoreChannels(guild, session, user);
+    return await withLockdownLock(guild.id, async () =>
+      isCurrent(session)
+        ? restoreChannels(guild, session, user)
+        : { status: 'gone' },
+    );
   } finally {
     endingGuildIds.delete(guild.id);
   }
@@ -139,7 +185,7 @@ const tryEndLockdown = async (
       logger.info(`Ended the lockdown of guild ${guild.id} on schedule`);
     }
 
-    return status === 'ended' || status === 'busy';
+    return status !== 'partial' && status !== 'cleanup-failed';
   } catch (error) {
     logger.error(`Failed to end the lockdown of guild ${guild.id}:`, error);
 

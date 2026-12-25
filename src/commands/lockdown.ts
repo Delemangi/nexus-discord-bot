@@ -3,6 +3,7 @@ import { Subcommand } from '@sapphire/plugin-subcommands';
 import {
   type ButtonInteraction,
   type ChannelType,
+  type Guild,
   InteractionContextType,
   type MessageComponentInteraction,
   MessageFlags,
@@ -16,6 +17,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 import type {
   AllowedLockdownChannelType,
   LockdownSelections,
+  LockdownType,
 } from '@/types/lockdown.js';
 
 import {
@@ -33,7 +35,11 @@ import {
 import { db } from '@/db/index.js';
 import { lockdownOverwrites, lockdownSessions } from '@/db/schema.js';
 import { logger } from '@/logger/index.js';
-import { endLockdown, type EndLockdownResult } from '@/services/lockdown.js';
+import {
+  endLockdown,
+  type EndLockdownResult,
+  withLockdownLock,
+} from '@/services/lockdown.js';
 import { replyWithError } from '@/utils/errors.js';
 import { buildLockdownChannelPlan, lockdownReason } from '@/utils/lockdown.js';
 
@@ -44,6 +50,10 @@ const describeEnd = (result: EndLockdownResult) => {
 
   if (result.status === 'cleanup-failed') {
     return '❌ Lockdown was lifted but failed to clean up the session.';
+  }
+
+  if (result.status === 'gone') {
+    return '❌ That lockdown has already ended.';
   }
 
   return result.status === 'partial'
@@ -291,7 +301,7 @@ export class LockdownCommand extends Subcommand {
       return false;
     }
 
-    const { guild, user } = interaction;
+    const { guild } = interaction;
 
     if (guild === null) {
       return false;
@@ -317,137 +327,12 @@ export class LockdownCommand extends Subcommand {
       flags: [MessageFlags.Ephemeral],
     });
 
-    const allChannels = await guild.channels.fetch();
-
-    const allowedChannelTypes = new Set<ChannelType>(
-      ALLOWED_LOCKDOWN_CHANNEL_TYPES,
-    );
-    const excludedCategories = new Set(selections.excludedCategories);
-    const excludedChannels = new Set(selections.excludedChannels);
-    const excludedRoles = new Set(selections.excludedRoles);
-
-    const filteredChannels = allChannels.filter(
-      (
-        channel,
-      ): channel is NonNullable<typeof channel> & {
-        type: AllowedLockdownChannelType;
-      } =>
-        channel !== null &&
-        allowedChannelTypes.has(channel.type) &&
-        !excludedChannels.has(channel.id) &&
-        (channel.parentId === null ||
-          !excludedCategories.has(channel.parentId)),
-    );
-
-    const channelPlans = Array.from(filteredChannels.values(), (channel) =>
-      buildLockdownChannelPlan({ channel, excludedRoles, guild, lockdownType }),
-    );
-    const overwriteRows = channelPlans.flatMap((plan) => plan.overwriteRows);
-
-    if (overwriteRows.length === 0) {
-      await interaction.editReply({
-        content: '❌ No channels were affected by the lockdown.',
-      });
-
-      return false;
-    }
-
-    const endsAt =
-      selections.durationMinutes === undefined
-        ? null
-        : new Date(Date.now() + selections.durationMinutes * 60 * 1_000);
-
-    try {
-      db.transaction((tx) => {
-        tx.insert(lockdownSessions)
-          .values({
-            endsAt,
-            excludedCategories: selections.excludedCategories ?? [],
-            excludedChannels: selections.excludedChannels ?? [],
-            excludedRoles: selections.excludedRoles ?? [],
-            guildId: guild.id,
-            reason: selections.reason ?? null,
-            type: lockdownType,
-            userId: user.id,
-          })
-          .run();
-
-        tx.insert(lockdownOverwrites).values(overwriteRows).run();
-      });
-    } catch (error) {
-      logger.error('Failed to save lockdown session to database:', error);
-
-      await interaction.editReply({
-        content: '❌ Failed to save lockdown session.',
-      });
-
-      return false;
-    }
-
-    const results = await Promise.allSettled(
-      channelPlans.map(async ({ channel, newOverwrites }) => {
-        try {
-          await channel.permissionOverwrites.set(
-            newOverwrites,
-            lockdownReason({
-              ...(selections.reason !== undefined && {
-                reason: selections.reason,
-              }),
-              type: 'activation',
-              userId: user.id,
-              username: user.username,
-            }),
-          );
-        } catch (error) {
-          logger.error(
-            `Failed to set overwrites for channel ${channel.id}:`,
-            error,
-          );
-
-          throw error;
-        }
+    return withLockdownLock(guild.id, async () =>
+      this.lockChannels(interaction, guild, {
+        ...selections,
+        type: lockdownType,
       }),
     );
-
-    const failedChannelIds = channelPlans
-      .filter((_, index) => results[index]?.status === 'rejected')
-      .map(({ channel }) => channel.id);
-    const failedCount = failedChannelIds.length;
-
-    // Channels that could not be locked were left unchanged, so they have
-    // nothing to restore; forgetting them keeps deactivation from failing on
-    // the same channels again.
-    if (failedCount > 0) {
-      try {
-        db.delete(lockdownOverwrites)
-          .where(
-            and(
-              eq(lockdownOverwrites.guildId, guild.id),
-              inArray(lockdownOverwrites.channelId, failedChannelIds),
-            ),
-          )
-          .run();
-      } catch (error) {
-        logger.error(
-          'Failed to forget overwrites of unlocked channels:',
-          error,
-        );
-      }
-    }
-
-    const ending =
-      endsAt === null
-        ? ''
-        : ` It ends ${time(endsAt, TimestampStyles.RelativeTime)}.`;
-
-    await interaction.editReply({
-      content:
-        failedCount === 0
-          ? `🔒 Lockdown activated.${ending}`
-          : `⚠️ Lockdown activated, but ${failedCount} of ${results.length} channel(s) could not be locked. Check the bot's permissions in those channels.${ending}`,
-    });
-
-    return true;
   }
 
   private handleCancelButton(
@@ -581,6 +466,153 @@ export class LockdownCommand extends Subcommand {
     } catch {
       // The interaction may have already been acknowledged.
     }
+  }
+
+  // Saves the current permissions and locks the channels. Runs one at a time
+  // per server, together with ending lockdowns and locking new channels.
+  private async lockChannels(
+    interaction: ButtonInteraction,
+    guild: Guild,
+    selections: LockdownSelections & { type: LockdownType },
+  ): Promise<boolean> {
+    const { user } = interaction;
+
+    const allChannels = await guild.channels.fetch();
+
+    const allowedChannelTypes = new Set<ChannelType>(
+      ALLOWED_LOCKDOWN_CHANNEL_TYPES,
+    );
+    const excludedCategories = new Set(selections.excludedCategories);
+    const excludedChannels = new Set(selections.excludedChannels);
+    const excludedRoles = new Set(selections.excludedRoles);
+
+    const filteredChannels = allChannels.filter(
+      (
+        channel,
+      ): channel is NonNullable<typeof channel> & {
+        type: AllowedLockdownChannelType;
+      } =>
+        channel !== null &&
+        allowedChannelTypes.has(channel.type) &&
+        !excludedChannels.has(channel.id) &&
+        (channel.parentId === null ||
+          !excludedCategories.has(channel.parentId)),
+    );
+
+    const channelPlans = Array.from(filteredChannels.values(), (channel) =>
+      buildLockdownChannelPlan({
+        channel,
+        excludedRoles,
+        guild,
+        lockdownType: selections.type,
+      }),
+    );
+    const overwriteRows = channelPlans.flatMap((plan) => plan.overwriteRows);
+
+    if (overwriteRows.length === 0) {
+      await interaction.editReply({
+        content: '❌ No channels were affected by the lockdown.',
+      });
+
+      return false;
+    }
+
+    const endsAt =
+      selections.durationMinutes === undefined
+        ? null
+        : new Date(Date.now() + selections.durationMinutes * 60 * 1_000);
+
+    try {
+      db.transaction((tx) => {
+        tx.insert(lockdownSessions)
+          .values({
+            endsAt,
+            excludedCategories: selections.excludedCategories ?? [],
+            excludedChannels: selections.excludedChannels ?? [],
+            excludedRoles: selections.excludedRoles ?? [],
+            guildId: guild.id,
+            reason: selections.reason ?? null,
+            type: selections.type,
+            userId: user.id,
+          })
+          .run();
+
+        tx.insert(lockdownOverwrites).values(overwriteRows).run();
+      });
+    } catch (error) {
+      logger.error('Failed to save lockdown session to database:', error);
+
+      await interaction.editReply({
+        content: '❌ Failed to save lockdown session.',
+      });
+
+      return false;
+    }
+
+    const results = await Promise.allSettled(
+      channelPlans.map(async ({ channel, newOverwrites }) => {
+        try {
+          await channel.permissionOverwrites.set(
+            newOverwrites,
+            lockdownReason({
+              ...(selections.reason !== undefined && {
+                reason: selections.reason,
+              }),
+              type: 'activation',
+              userId: user.id,
+              username: user.username,
+            }),
+          );
+        } catch (error) {
+          logger.error(
+            `Failed to set overwrites for channel ${channel.id}:`,
+            error,
+          );
+
+          throw error;
+        }
+      }),
+    );
+
+    const failedChannelIds = channelPlans
+      .filter((_, index) => results[index]?.status === 'rejected')
+      .map(({ channel }) => channel.id);
+    const failedCount = failedChannelIds.length;
+
+    // Channels that could not be locked were left unchanged, so they have
+    // nothing to restore; forgetting them keeps deactivation from failing on
+    // the same channels again.
+    if (failedCount > 0) {
+      try {
+        db.delete(lockdownOverwrites)
+          .where(
+            and(
+              eq(lockdownOverwrites.guildId, guild.id),
+              inArray(lockdownOverwrites.channelId, failedChannelIds),
+            ),
+          )
+          .run();
+      } catch (error) {
+        logger.error(
+          'Failed to forget overwrites of unlocked channels:',
+          error,
+        );
+      }
+    }
+
+    const ending =
+      endsAt === null
+        ? ''
+        : ` It ends ${time(endsAt, TimestampStyles.RelativeTime)}.`;
+
+    await interaction.editReply({
+      content:
+        failedCount === 0
+          ? `🔒 Lockdown activated.${ending}`
+          : `⚠️ Lockdown activated, but ${failedCount} of ${results.length} channel(s) could not be locked. Check the bot's permissions in those channels.${ending}`,
+    });
+
+    return true;
   }
 
   private async promptReason(
