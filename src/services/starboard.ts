@@ -1,4 +1,5 @@
 import {
+  type Attachment,
   DiscordAPIError,
   EmbedType,
   escapeMarkdown,
@@ -169,9 +170,54 @@ const getRichEmbeds = (message: Message) =>
     .filter((embed) => embed.data.type === EmbedType.Rich)
     .slice(0, MAX_EMBEDS);
 
+// Whether the message may be shown in the starboard channel. Checked for every
+// update too, as channels may have changed since the message was posted.
+const canShow = async (
+  message: Message<true>,
+  starboardChannel: GuildTextBasedChannel,
+) => {
+  // Keep NSFW content out of a starboard channel that is not NSFW.
+  const isUnmarkedNsfw =
+    isNsfwChannel(message.channel) && !isNsfwChannel(starboardChannel);
+
+  // Keep messages from private channels away from people who cannot see them.
+  return (
+    !isUnmarkedNsfw && !(await isPrivateFrom(message.channel, starboardChannel))
+  );
+};
+
+// The files of the post that the message still has. The post has copies of
+// them, so they are matched by size, and by name where possible.
+const getKeptFiles = (message: Message, starboardMessage: Message) => {
+  const remaining = message.attachments.values().toArray();
+  const take = (matches: (file: Attachment) => boolean) => {
+    const index = remaining.findIndex((file) => matches(file));
+
+    if (index === -1) return false;
+
+    remaining.splice(index, 1);
+
+    return true;
+  };
+  const files = starboardMessage.attachments.values().toArray();
+  const exact = new Set(
+    files.filter(({ name, size }) =>
+      take((file) => file.name === name && file.size === size),
+    ),
+  );
+  const renamed = new Set(
+    files.filter(
+      (file) => !exact.has(file) && take(({ size }) => size === file.size),
+    ),
+  );
+
+  return files.filter((file) => exact.has(file) || renamed.has(file));
+};
+
 type StarboardEntryUpdate = {
   emoji: string;
   entryId: number;
+  isEdited: boolean;
   message: Message<true>;
   starboardChannelId: string;
   starboardMessageId: string;
@@ -181,6 +227,7 @@ type StarboardEntryUpdate = {
 const updateEntry = async ({
   emoji,
   entryId,
+  isEdited,
   message,
   starboardChannelId,
   starboardMessageId,
@@ -197,9 +244,13 @@ const updateEntry = async ({
   try {
     const channel = await message.guild.channels.fetch(starboardChannelId);
 
-    if (!channel?.isTextBased()) return;
+    if (!channel?.isTextBased() || !(await canShow(message, channel))) return;
 
-    starboardMessage = await channel.messages.fetch(starboardMessageId);
+    // Edits compare the post with the message, so they need its latest state.
+    starboardMessage = await channel.messages.fetch({
+      force: isEdited,
+      message: starboardMessageId,
+    });
   } catch (error) {
     // The post was deleted (by a moderator, whose removal should stick), on its
     // own or with its channel: nothing to update.
@@ -209,11 +260,7 @@ const updateEntry = async ({
   }
 
   const embeds = getRichEmbeds(message);
-  // Files removed from the message are removed from the post too. The post has
-  // copies of them, so they are matched by size.
-  const sizes = new Set(message.attachments.map(({ size }) => size));
-  const hasRemovedFiles =
-    message.attachments.size < starboardMessage.attachments.size;
+  const keptFiles = getKeptFiles(message, starboardMessage);
 
   await starboardMessage.edit({
     allowedMentions: { parse: [] },
@@ -222,11 +269,11 @@ const updateEntry = async ({
     ...((embeds.length > 0 || getRichEmbeds(starboardMessage).length > 0) && {
       embeds,
     }),
-    ...(hasRemovedFiles && {
-      attachments: starboardMessage.attachments
-        .filter(({ size }) => sizes.has(size))
-        .map(({ id }) => ({ id })),
-    }),
+    // Files removed from the message are removed from the post too.
+    ...(isEdited &&
+      keptFiles.length < starboardMessage.attachments.size && {
+        attachments: keptFiles.map(({ id }) => ({ id })),
+      }),
   });
 };
 
@@ -242,11 +289,7 @@ const createEntry = async (
     return;
   }
 
-  // Keep NSFW content out of a starboard channel that is not NSFW.
-  if (isNsfwChannel(message.channel) && !isNsfwChannel(channel)) return;
-
-  // Keep messages from private channels away from people who cannot see them.
-  if (await isPrivateFrom(message.channel, channel)) return;
+  if (!(await canShow(message, channel))) return;
 
   const content = buildContent(message, starCount, emoji);
   const files = message.attachments.map((attachment) => attachment.url);
@@ -338,6 +381,7 @@ const syncStarboard = async ({
       await updateEntry({
         emoji: entryEmoji,
         entryId: entry.id,
+        isEdited,
         message,
         starboardChannelId: entry.starboardChannelId ?? starboardChannelId,
         starboardMessageId: entry.starboardMessageId,
@@ -419,9 +463,14 @@ export const updateStarboard = async (
 
   const { starboardChannelId, starboardThreshold } = config;
 
-  if (target.channelId === starboardChannelId) return;
-
   const messageId = target.id;
+  const isInStarboard = target.channelId === starboardChannelId;
+
+  // Messages in the starboard channel get no posts, but may have one from
+  // before it became the starboard.
+  if (isInStarboard && getEntry(target.guildId, messageId) === undefined) {
+    return;
+  }
 
   if (pendingMessageIds.has(messageId)) {
     const queued = rerunMessageIds.get(messageId);
@@ -439,7 +488,10 @@ export const updateStarboard = async (
     // Preserve the fallback for explicitly null values stored in the database.
     await syncStarboard({
       // Ignored channels get no new posts; existing ones keep updating.
-      canCreate: canCreate && !isIgnoredChannel(target, target.guildId),
+      canCreate:
+        canCreate &&
+        !isInStarboard &&
+        !isIgnoredChannel(target, target.guildId),
       emoji: getEmoji(config),
       isEdited,
       starboardChannelId,

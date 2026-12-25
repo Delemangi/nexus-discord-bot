@@ -16,6 +16,7 @@ import {
   starboardIgnoredChannels,
   starboardMessages,
 } from '@/db/schema.js';
+import { StarboardMessageUpdateListener } from '@/listeners/starboardMessageUpdate.js';
 import {
   refreshStarboardEntry,
   removeStarboardEntry,
@@ -37,13 +38,18 @@ const SIX_STARS = /^⭐ \*\*6\*\*/u;
 const CUSTOM_EMOJI = '<:pog:123456789012345678>';
 const CUSTOM_HEADER = /^<:pog:123456789012345678> \*\*3\*\*/u;
 
-type File = { id: string; size: number; url: string };
+type File = { id: string; name: string; size: number; url: string };
 
 const files = (...sizes: number[]) =>
   new Collection<string, File>(
     sizes.map((size) => [
       `f${size}`,
-      { id: `f${size}`, size, url: `https://cdn/f${size}` },
+      {
+        id: `f${size}`,
+        name: `${size}.png`,
+        size,
+        url: `https://cdn/f${size}`,
+      },
     ]),
   );
 
@@ -258,13 +264,10 @@ test('updates the post when the message is edited', async () => {
     embeds: [{ data: { type: 'rich' } }],
   });
 
-  // Messages that are not on the starboard are left alone.
-  await refreshStarboardEntry(message);
-  assert.equal(state.posts.length, 0);
-
   await updateStarboard(message, true);
   Object.assign(message, {
-    attachments: files(2),
+    // One file is removed and another added.
+    attachments: files(2, 3),
     content: 'changed',
     embeds: [],
   });
@@ -285,11 +288,90 @@ test('leaves files and link previews alone when only the text changes', async ()
   });
   await updateStarboard(message, true);
 
+  Object.assign(message, { content: 'changed' });
   await refreshStarboardEntry(message);
 
+  assert.ok(state.edits[0]?.endsWith('\n> changed'));
   assert.deepEqual(Object.keys(state.editOptions[0] ?? {}), [
     'allowedMentions',
   ]);
+});
+
+test('removes one of two files with the same size', async () => {
+  const file = { size: 5, url: 'https://cdn/f' };
+  const attachments = new Collection([
+    ['a', { ...file, id: 'a', name: 'a.png' }],
+    ['b', { ...file, id: 'b', name: 'b.png' }],
+  ]);
+  const { message, state } = setup({ attachments });
+  await updateStarboard(message, true);
+
+  Object.assign(message, {
+    attachments: attachments.filter((_, id) => id === 'b'),
+  });
+  await refreshStarboardEntry(message);
+
+  assert.partialDeepStrictEqual(state.editOptions[0], {
+    attachments: [{ id: 'b' }],
+  });
+});
+
+test('ignores edits of messages that are not on the starboard', async (t) => {
+  const { message, state } = setup();
+  const fetch = t.mock.method(message, 'fetch');
+
+  await refreshStarboardEntry(message);
+
+  assert.equal(fetch.mock.callCount(), 0);
+  assert.equal(state.posts.length, 0);
+});
+
+test('stops updating posts once the channel is private or NSFW', async () => {
+  for (const change of [{ private: true }, { nsfw: true }]) {
+    const { message, state } = setup();
+    await updateStarboard(message, true);
+
+    const changed = setup({ ...change, content: 'secret', stars: 5 });
+    await refreshStarboardEntry(changed.message);
+    await updateStarboard(changed.message, false);
+
+    assert.equal(state.posts.length, 1);
+    assert.deepEqual(changed.state.edits, []);
+    db.delete(starboardMessages).run();
+  }
+});
+
+test('keeps updating posts of messages in the new starboard channel', async () => {
+  const { message, state } = setup({ channelId: 'new' });
+  await updateStarboard(message, true);
+  db.update(guildConfig).set({ starboardChannelId: 'new' }).run();
+
+  Object.assign(message, { content: 'changed' });
+  await refreshStarboardEntry(message);
+
+  assert.ok(state.edits[0]?.endsWith('\n> changed'));
+
+  // Other messages in it still get no post.
+  db.delete(starboardMessages).run();
+  await updateStarboard(message, true);
+  assert.equal(state.posts.length, 1);
+});
+
+test('reacts to edits only, not to pins and link previews', async () => {
+  const { message, state } = setup();
+  await updateStarboard(message, true);
+  const listener = Object.create(
+    StarboardMessageUpdateListener.prototype,
+  ) as StarboardMessageUpdateListener;
+  const at = (editedTimestamp: null | number) =>
+    Object.assign(Object.create(message) as Message, { editedTimestamp });
+
+  await listener.run(at(null), at(null));
+  await listener.run(at(1), at(1));
+  assert.equal(state.edits.length, 0);
+
+  await listener.run(at(1), at(2));
+  assert.equal(state.edits.length, 1);
 });
 
 test('applies an edit made while the post is being created', async () => {

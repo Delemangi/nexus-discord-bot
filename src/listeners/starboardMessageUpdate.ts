@@ -11,9 +11,18 @@ export class StarboardMessageUpdateListener extends Listener {
     });
   }
 
-  async run(_: Message | PartialMessage, message: Message | PartialMessage) {
-    // Discord also sends updates for link previews and pins.
-    if (message.editedTimestamp === null) return;
+  async run(
+    oldMessage: Message | PartialMessage,
+    message: Message | PartialMessage,
+  ) {
+    // Discord also sends updates for link previews and pins, which leave the
+    // time of the last edit as it was.
+    if (
+      message.editedTimestamp === null ||
+      message.editedTimestamp === oldMessage.editedTimestamp
+    ) {
+      return;
+    }
 
     await refreshStarboardEntry(message);
   }
