@@ -141,10 +141,10 @@ describe('buildLockdownChannelPlan', () => {
 
     assert.deepEqual(saved, {
       g: ['0', '0'],
-      mod: [P.ViewChannel.toString(), '0'],
-      other: [P.SendMessages.toString(), '0'],
+      mod: [String(P.ViewChannel), '0'],
+      other: [String(P.SendMessages), '0'],
       staff: ['0', '0'],
-      user: [P.SendMessages.toString(), '0'],
+      user: [String(P.SendMessages), '0'],
     });
   });
 });
@@ -153,8 +153,8 @@ describe('buildRestoredOverwrites', () => {
   test('restores saved overwrites and keeps ones added during the lockdown', () => {
     const plan = setup();
     const current = plan.newOverwrites.map(({ allow, deny, id, type }) => ({
-      allow: new PermissionsBitField(allow as bigint),
-      deny: new PermissionsBitField(deny as bigint),
+      allow: new PermissionsBitField(allow),
+      deny: new PermissionsBitField(deny),
       id: id as string,
       type: type ?? OverwriteType.Role,
     }));

@@ -60,9 +60,9 @@ const toOverwriteRow = ({
   overwriteId: string;
   overwriteType: OverwriteType;
 }): NewLockdownOverwrite => ({
-  allow: allow.toString(),
+  allow: String(allow),
   channelId: channel.id,
-  deny: deny.toString(),
+  deny: String(deny),
   guildId: channel.guildId,
   overwriteId,
   overwriteType,
