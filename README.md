@@ -32,7 +32,7 @@ Reminders set in a server are deleted when they come due after their owner has l
 ### Moderation
 
 - `/warn user:@user reason:"..."` - Warn a member, who gets the reason in a DM (requires Timeout Members)
-- `/history user:@user [delete]` - View someone's warnings, timeouts, kicks and bans, also after they left, or delete a warning (requires Timeout Members)
+- `/history user:@user [page] [delete]` - View someone's warnings, timeouts, kicks and bans, also after they left (requires Timeout Members), or delete a warning (only the moderator who gave it, or with Manage Server)
 - `/purge count:50 [user] [bots] [contains]` - Bulk delete messages (1-100, requires Manage Messages), optionally only from a user, from bots, or containing some text; pinned messages are kept
 - `/lockdown activate [duration]` - Lock the server's channels, as no access or read-only, optionally excluding some channels, categories and roles, and ending by itself after a while (requires Administrator)
 - `/lockdown deactivate` - End the lockdown and restore the previous permissions

@@ -22,7 +22,8 @@ const NOT_DELIVERED = /could not send them a DM/u;
 const BELOW_YOURS = /below yours/u;
 const DELETED_POST = /^🗑️ <@mod> deleted this warning:/u;
 const OWN_WARNING = /your own warnings/u;
-const OMITTED = /…and \d+ more/u;
+const LAST_PAGE = /page 12 of 12/u;
+const NOT_ISSUER = /Only the moderator who gave/u;
 
 const makeEntry = (values: object) =>
   ({
@@ -102,6 +103,7 @@ const showHistory = async (
   warningId: null | number,
   posts: string[] = [],
   userId = 'u',
+  page: null | number = null,
 ) => {
   const replies: string[] = [];
 
@@ -113,7 +115,7 @@ const showHistory = async (
       ownerId: 'owner',
     },
     options: {
-      getInteger: () => warningId,
+      getInteger: (name: string) => (name === 'page' ? page : warningId),
       getUser: () => ({ id: userId, tag: userId }),
     },
     reply: ({ content }: { content: string }) => {
@@ -215,7 +217,12 @@ test('refuses to warn members who are not below the moderator', async () => {
 
 test('deletes only warnings, of this server, by someone else', async () => {
   const base = { guildId: 'g', userId: 'u' };
-  const warning = recordAction({ ...base, type: 'warning' });
+  const warning = recordAction({
+    ...base,
+    moderatorId: 'mod',
+    type: 'warning',
+  });
+  const other = recordAction({ ...base, moderatorId: 'x', type: 'warning' });
   const ban = recordAction({ ...base, type: 'ban' });
   const elsewhere = recordAction({ ...base, guildId: 'h', type: 'warning' });
   const own = recordAction({ ...base, type: 'warning', userId: 'mod' });
@@ -223,20 +230,22 @@ test('deletes only warnings, of this server, by someone else', async () => {
   assert.ok(ban);
   assert.ok(elsewhere);
   assert.ok(own);
+  assert.ok(other);
   const posts: string[] = [];
 
   await showHistory(ban.id, posts);
   await showHistory(elsewhere.id, posts);
+  assert.match(await showHistory(other.id, posts), NOT_ISSUER);
   assert.match(await showHistory(own.id, posts, 'mod'), OWN_WARNING);
-  assert.equal(db.select().from(moderationActions).all().length, 4);
+  assert.equal(db.select().from(moderationActions).all().length, 5);
   assert.equal(posts.length, 0);
 
   await showHistory(warning.id, posts);
-  assert.equal(db.select().from(moderationActions).all().length, 3);
+  assert.equal(db.select().from(moderationActions).all().length, 4);
   assert.match(posts[0] ?? '', DELETED_POST);
 });
 
-test('keeps long histories within one message', async () => {
+test('splits long histories into pages that fit in one message', async () => {
   const types = [
     'ban',
     'kick',
@@ -248,6 +257,7 @@ test('keeps long histories within one message', async () => {
 
   for (let index = 0; index < 60; index++) {
     recordAction({
+      expiresAt: new Date(),
       guildId: 'g',
       moderatorId: '123456789012345678',
       reason: 'x'.repeat(512),
@@ -256,7 +266,11 @@ test('keeps long histories within one message', async () => {
     });
   }
 
-  const content = await showHistory(null);
-  assert.ok(content.length <= MAX_MESSAGE_LENGTH, String(content.length));
-  assert.match(content, OMITTED);
+  for (let page = 1; page <= 12; page++) {
+    const content = await showHistory(null, [], 'u', page);
+    assert.ok(content.length <= MAX_MESSAGE_LENGTH, String(content.length));
+  }
+
+  // Pages past the end show the last one.
+  assert.match(await showHistory(null, [], 'u', 99), LAST_PAGE);
 });

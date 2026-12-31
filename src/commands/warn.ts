@@ -91,6 +91,11 @@ export class WarnCommand extends Command {
       userId: member.id,
     });
 
+    // Before replying, which can fail.
+    if (action !== undefined) {
+      await postToModlog(interaction.client, action);
+    }
+
     const isDelivered = await sendWarning(member, reason);
     const count = getHistory(guildId, member.id).filter(
       ({ type }) => type === MODERATION_TYPE.WARNING,
@@ -102,10 +107,6 @@ export class WarnCommand extends Command {
     await interaction.editReply({
       content: `⚠️ Warned ${member.user.tag}, who now has **${count}** warning${count === 1 ? '' : 's'}.${note}`,
     });
-
-    if (action !== undefined) {
-      await postToModlog(interaction.client, action);
-    }
   }
 
   override registerApplicationCommands(registry: Command.Registry) {

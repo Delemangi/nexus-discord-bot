@@ -7,6 +7,7 @@ import {
 } from 'discord.js';
 
 import {
+  HISTORY_PAGE_SIZE,
   MAX_LISTED_REASON_LENGTH,
   MODERATION_LABELS,
   MODERATION_TYPE,
@@ -14,14 +15,13 @@ import {
 import {
   MAX_AUTOCOMPLETE_CHOICES,
   MAX_CHOICE_NAME_LENGTH,
-  MAX_LIST_LENGTH,
 } from '@/constants/reminder.js';
 import {
   deleteWarning,
   getHistory,
   postToModlog,
 } from '@/services/moderation.js';
-import { joinWithinLimit, truncateText } from '@/utils/messages.js';
+import { truncateText } from '@/utils/messages.js';
 import { formatAction } from '@/utils/moderation.js';
 
 const NO_AUDIT_LOG_NOTE =
@@ -60,18 +60,16 @@ export class HistoryCommand extends Command {
 
     await interaction.respond(
       getHistory(guildId, userId)
-        .filter(
-          ({ reason, type }) =>
-            type === MODERATION_TYPE.WARNING &&
-            (reason ?? '').toLowerCase().includes(query),
-        )
-        .slice(0, MAX_AUTOCOMPLETE_CHOICES)
+        .filter(({ type }) => type === MODERATION_TYPE.WARNING)
         .map(({ createdAt, id, reason }) => ({
-          name: truncateText(
-            `${formatDate(createdAt)}: ${reason ?? ''}`,
-            MAX_CHOICE_NAME_LENGTH,
-          ),
+          name: `${formatDate(createdAt)}: ${reason ?? ''}`,
           value: id,
+        }))
+        .filter(({ name }) => name.toLowerCase().includes(query))
+        .slice(0, MAX_AUTOCOMPLETE_CHOICES)
+        .map(({ name, value }) => ({
+          name: truncateText(name, MAX_CHOICE_NAME_LENGTH),
+          value,
         })),
     );
   }
@@ -91,6 +89,24 @@ export class HistoryCommand extends Command {
       if (user.id === interaction.user.id && user.id !== guild.ownerId) {
         await interaction.reply({
           content: '❌ You cannot delete your own warnings.',
+          flags: [MessageFlags.Ephemeral],
+        });
+        return;
+      }
+
+      const warning = getHistory(guild.id, user.id).find(
+        ({ id }) => id === warningId,
+      );
+      const canDelete =
+        warning === undefined ||
+        warning.moderatorId === interaction.user.id ||
+        interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild) ===
+          true;
+
+      if (!canDelete) {
+        await interaction.reply({
+          content:
+            '❌ Only the moderator who gave a warning, or someone with Manage Server, can delete it.',
           flags: [MessageFlags.Ephemeral],
         });
         return;
@@ -140,17 +156,19 @@ export class HistoryCommand extends Command {
       .filter(({ count }) => count > 0)
       .map(({ count, type }) => `${MODERATION_LABELS[type]}: ${count}`)
       .join(', ');
-    const list = joinWithinLimit(
-      history.map((action) =>
+    const pageCount = Math.ceil(history.length / HISTORY_PAGE_SIZE);
+    const page = Math.min(options.getInteger('page') ?? 1, pageCount);
+    const list = history
+      .slice((page - 1) * HISTORY_PAGE_SIZE, page * HISTORY_PAGE_SIZE)
+      .map((action) =>
         formatAction(action, { maxReasonLength: MAX_LISTED_REASON_LENGTH }),
-      ),
-      '\n',
-      MAX_LIST_LENGTH - counts.length - note.length,
-    );
+      )
+      .join('\n');
+    const pageLabel = pageCount > 1 ? ` (page ${page} of ${pageCount})` : '';
 
     await interaction.reply({
       allowedMentions: { parse: [] },
-      content: `📋 **History of ${user.tag}**\n${counts}\n\n${list}${note}`,
+      content: `📋 **History of ${user.tag}**${pageLabel}\n${counts}\n\n${list}${note}`,
       flags: [MessageFlags.Ephemeral],
     });
   }
@@ -167,6 +185,12 @@ export class HistoryCommand extends Command {
             .setName('user')
             .setDescription('The user to look up, also after they left')
             .setRequired(true),
+        )
+        .addIntegerOption((option) =>
+          option
+            .setName('page')
+            .setDescription('The page to show, newest first (default: 1)')
+            .setMinValue(1),
         )
         .addIntegerOption((option) =>
           option

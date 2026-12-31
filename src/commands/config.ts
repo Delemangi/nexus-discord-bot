@@ -37,6 +37,31 @@ const MODLOG_PERMISSIONS = [
 const NO_AUDIT_LOG_NOTE =
   '\n⚠️ I need the View Audit Log permission to record bans, kicks and timeouts. Until then, only warnings are recorded.';
 
+const getMissingModlogPermissions = (guild: Guild, channelId: string) => {
+  const channel = guild.channels.cache.get(channelId);
+  const { me } = guild.members;
+
+  return channel === undefined || me === null
+    ? []
+    : channel.permissionsFor(me).missing(MODLOG_PERMISSIONS);
+};
+
+const describeModlog = (guild: Guild, channelId: null | string | undefined) => {
+  if (channelId === null || channelId === undefined) {
+    return '❌ Moderation actions are not posted anywhere. Use `/config modlog channel` to set a channel.';
+  }
+
+  if (!guild.channels.cache.has(channelId)) {
+    return '❌ The channel for moderation actions was deleted. Use `/config modlog channel` to set another.';
+  }
+
+  const missing = getMissingModlogPermissions(guild, channelId);
+
+  return missing.length > 0
+    ? `❌ I cannot post moderation actions: I need these permissions in <#${channelId}>: ${missing.join(', ')}.`
+    : `✅ Moderation actions are posted in <#${channelId}>.`;
+};
+
 // A note for servers where the bot only knows about warnings.
 const getAuditLogNote = (guild: Guild) =>
   guild.members.me?.permissions.has(PermissionFlagsBits.ViewAuditLog) === false
@@ -116,11 +141,7 @@ export class ConfigCommand extends Subcommand {
     const { guild } = interaction;
     if (!guild) return;
 
-    const { me } = guild.members;
-    const missing =
-      me === null || !('permissionsFor' in channel)
-        ? []
-        : channel.permissionsFor(me).missing(MODLOG_PERMISSIONS);
+    const missing = getMissingModlogPermissions(guild, channel.id);
 
     if (missing.length > 0) {
       await interaction.reply({
@@ -174,13 +195,8 @@ export class ConfigCommand extends Subcommand {
       .where(eq(guildConfig.guildId, guild.id))
       .get()?.channelId;
 
-    const status =
-      channelId === null || channelId === undefined
-        ? '❌ Moderation actions are not posted anywhere. Use `/config modlog channel` to set a channel.'
-        : `✅ Moderation actions are posted in <#${channelId}>.`;
-
     await interaction.reply({
-      content: `📋 **Moderation Log**\n\n${status}${getAuditLogNote(guild)}`,
+      content: `📋 **Moderation Log**\n\n${describeModlog(guild, channelId)}${getAuditLogNote(guild)}`,
       flags: [MessageFlags.Ephemeral],
     });
   }

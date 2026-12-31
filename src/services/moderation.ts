@@ -88,7 +88,12 @@ export const postToModlog = async (
 
     const channel = client.channels.cache.get(channelId);
 
-    if (channel?.isSendable() !== true) return;
+    if (channel?.isSendable() !== true) {
+      logger.warn(
+        `The moderation log channel of server ${action.guildId} is gone`,
+      );
+      return;
+    }
 
     const content = formatAction(action, {
       maxReasonLength: MAX_REASON_LENGTH,
