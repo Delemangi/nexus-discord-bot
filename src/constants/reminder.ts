@@ -14,6 +14,9 @@ export const MAX_DELETE_BUTTONS = 25;
 
 export const MAX_REMINDER_LENGTH = 1_000;
 
+// Keeps one person from flooding a channel or holding up other reminders.
+export const MAX_REMINDERS_PER_USER = 50;
+
 // Keeps replies that quote these inputs within Discord's message limit.
 export const MAX_WHEN_LENGTH = 100;
 export const MAX_TIME_ZONE_LENGTH = 100;

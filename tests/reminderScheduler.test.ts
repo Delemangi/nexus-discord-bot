@@ -33,6 +33,16 @@ const unknownChannel = () =>
     {},
   );
 
+const unknownMember = () =>
+  new DiscordAPIError(
+    { code: 10_007, message: 'Unknown Member' },
+    10_007,
+    404,
+    'GET',
+    '',
+    {},
+  );
+
 const serverError = () =>
   new HTTPError(503, 'Service Unavailable', 'POST', '', {});
 
@@ -46,6 +56,7 @@ const createClient = (
     channelError?: () => Error;
     dmError?: () => Error;
     failingChannel?: string;
+    memberError?: () => Error;
     onSend?: () => void;
     sendDelay?: number;
   } = {},
@@ -73,6 +84,23 @@ const createClient = (
           },
         };
       },
+    },
+    guilds: {
+      cache: new Map([
+        [
+          'g',
+          {
+            available: true,
+            members: {
+              fetch: () => {
+                if (options.memberError) throw options.memberError();
+
+                return {};
+              },
+            },
+          },
+        ],
+      ]),
     },
     users: {
       fetch: (id: string) => ({
@@ -130,6 +158,44 @@ test('sends due reminders once and deletes them', async () => {
     to: 'channel:c',
   });
   assert.equal(db.select().from(reminders).all().length, 1);
+});
+
+test('deletes server reminders of people who left', async () => {
+  const sent: Sent[] = [];
+  addReminder();
+  addReminder({ recurrence: 'daily', timezone: 'UTC' });
+  addReminder({ guildId: null });
+
+  await runOnce(createClient(sent, { memberError: unknownMember }));
+
+  assert.equal(onlySent(sent).to, 'dm:u');
+  assert.equal(db.select().from(reminders).all().length, 0);
+});
+
+test('keeps a new time given while the owner is looked up', async () => {
+  const sent: Sent[] = [];
+  addReminder();
+  const memberError = () => {
+    db.update(reminders)
+      .set({ remindAt: new Date(Date.now() + 3_600_000) })
+      .run();
+
+    return unknownMember();
+  };
+
+  await runOnce(createClient(sent, { memberError }));
+
+  assert.equal(sent.length, 0);
+  assert.equal(db.select().from(reminders).all().length, 1);
+});
+
+test('still sends reminders when their owner cannot be looked up', async () => {
+  const sent: Sent[] = [];
+  addReminder();
+
+  await runOnce(createClient(sent, { memberError: serverError }));
+
+  assert.equal(onlySent(sent).to, 'channel:c');
 });
 
 test('stopping waits for a send in progress', async () => {

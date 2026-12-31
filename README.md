@@ -20,12 +20,14 @@ The database is created in `data/` and migrated automatically on startup.
 
 ### Reminders
 
-- `/reminder create message:"..." when:"in 2 hours" [repeat]` - Create a reminder, optionally repeating every day, weekday, week or month; delivered reminders can be snoozed
+- `/reminder create message:"..." when:"in 2 hours" [repeat]` - Create a reminder, optionally repeating every day, weekday, week or month; delivered reminders can be snoozed (at most 50 reminders per user)
 - `/reminder edit reminder:... [message] [when] [repeat]` - Change the text, time or repeat of a reminder
 - `/reminder list` - List your reminders
 - `/reminder delete [reminder]` - Delete a reminder (pick one, or leave empty for buttons)
 - `/reminder timezone [zone]` - View or set your timezone for reminder times
-- `/admin-reminders user:@user [delete]` - View, or delete, reminders of a specific user
+- `/admin-reminders user:@user [delete]` - View, or delete, reminders of a specific user, also after they left
+
+Reminders set in a server are deleted when they come due after their owner has left it.
 
 ### Moderation
 

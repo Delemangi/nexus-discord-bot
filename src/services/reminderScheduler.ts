@@ -22,6 +22,7 @@ import {
 import { db } from '@/db/index.js';
 import { deliveredReminders, type Reminder, reminders } from '@/db/schema.js';
 import { logger } from '@/logger/index.js';
+import { fetchMember } from '@/utils/channels.js';
 import { isTemporaryError } from '@/utils/errors.js';
 import { startLoop } from '@/utils/loop.js';
 import { truncateText } from '@/utils/messages.js';
@@ -238,6 +239,26 @@ const processReminder = async (client: Client, reminder: Reminder) => {
   }
 };
 
+// Whether the reminder belongs to a server that its owner has left.
+const isOwnerGone = async (
+  client: Client,
+  { guildId, id, userId }: Reminder,
+) => {
+  const guild = guildId === null ? undefined : client.guilds.cache.get(guildId);
+
+  // Without the server, its members cannot be looked up.
+  if (guild?.available !== true) return false;
+
+  try {
+    return (await fetchMember(guild, userId)) === null;
+  } catch (error) {
+    // Better to send a reminder too many than to lose one.
+    logger.warn(`Failed to look up the owner of reminder ${id}:`, error);
+
+    return false;
+  }
+};
+
 const processReminders = async (client: Client) => {
   const dueReminders = await db
     .select()
@@ -254,10 +275,31 @@ const processReminders = async (client: Client) => {
   }
 
   try {
-    for (const { id } of dueReminders) {
+    for (const dueReminder of dueReminders) {
+      const { id } = dueReminder;
       const nextAttemptAt = retries.get(id)?.nextAttemptAt ?? 0;
 
       if (nextAttemptAt > Date.now()) continue;
+
+      if (await isOwnerGone(client, dueReminder)) {
+        // It may have been given a new time in the meantime, which it keeps.
+        const { changes } = db
+          .delete(reminders)
+          .where(
+            and(
+              eq(reminders.id, id),
+              eq(reminders.remindAt, dueReminder.remindAt),
+            ),
+          )
+          .run();
+        retries.delete(id);
+
+        if (changes > 0) {
+          logger.info(`Deleted reminder ${id}, as its owner left the server`);
+        }
+
+        continue;
+      }
 
       // It may have been changed or deleted while earlier ones were being sent.
       const reminder = db

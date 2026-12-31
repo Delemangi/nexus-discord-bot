@@ -146,19 +146,41 @@ const isIgnoredChannel = (
   );
 };
 
+// What a message shows: forwards have no content of their own, only a copy of
+// the original message.
+const getSource = (message: Message) =>
+  message.messageSnapshots.first() ?? message;
+
+const getPollText = ({ poll }: Message) =>
+  poll === null
+    ? ''
+    : [
+        `📊 **${escapeMarkdown(poll.question.text ?? '')}**`,
+        ...poll.answers
+          .values()
+          .map(({ emoji, text }) =>
+            ['-', emoji?.toString(), escapeMarkdown(text ?? '')]
+              .filter(Boolean)
+              .join(' '),
+          ),
+      ].join('\n');
+
 const buildContent = (message: Message, starCount: number, emoji: string) => {
   const header = `${emoji} **${starCount}** | ${message.author.toString()} in <#${message.channelId}> (${hyperlink('jump', message.url)})`;
-  const quote = message.content
-    ? `> ${message.content.replaceAll('\n', '\n> ')}`
-    : '';
+  const source = getSource(message);
+  const text = [source.content, getPollText(message)]
+    .filter(Boolean)
+    .join('\n');
+  const quote = text ? `> ${text.replaceAll('\n', '\n> ')}` : '';
+  const forwarded = source === message ? '' : '-# Forwarded';
   // Bots cannot send other servers' stickers, so name them instead. They go
   // before the quote, so cutting the post to fit only shortens the quote.
-  const stickers = message.stickers.map(
+  const stickers = source.stickers.map(
     (sticker) => `-# Sticker: ${escapeMarkdown(sticker.name)}`,
   );
 
   return truncateText(
-    [header, ...stickers, quote].filter(Boolean).join('\n'),
+    [header, forwarded, ...stickers, quote].filter(Boolean).join('\n'),
     MAX_MESSAGE_LENGTH,
   );
 };
@@ -166,8 +188,8 @@ const buildContent = (message: Message, starCount: number, emoji: string) => {
 // Embeds sent by bots carry their content; link previews are regenerated from
 // the quoted text, so only rich embeds are copied.
 const getRichEmbeds = (message: Message) =>
-  message.embeds
-    .filter((embed) => embed.data.type === EmbedType.Rich)
+  getSource(message)
+    .embeds.filter((embed) => embed.data.type === EmbedType.Rich)
     .slice(0, MAX_EMBEDS);
 
 // Whether the message may be shown in the starboard channel. Checked for every
@@ -189,7 +211,7 @@ const canShow = async (
 // The files of the post that the message still has. The post has copies of
 // them, so they are matched by size, and by name where possible.
 const getKeptFiles = (message: Message, starboardMessage: Message) => {
-  const remaining = message.attachments.values().toArray();
+  const remaining = getSource(message).attachments.values().toArray();
   const take = (matches: (file: Attachment) => boolean) => {
     const index = remaining.findIndex((file) => matches(file));
 
@@ -292,7 +314,9 @@ const createEntry = async (
   if (!(await canShow(message, channel))) return;
 
   const content = buildContent(message, starCount, emoji);
-  const files = message.attachments.map((attachment) => attachment.url);
+  const files = getSource(message).attachments.map(
+    (attachment) => attachment.url,
+  );
   const embeds = getRichEmbeds(message);
   let starboardMessage: Message;
 

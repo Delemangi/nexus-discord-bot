@@ -1,12 +1,9 @@
 import { Command, CommandOptionsRunTypeEnum } from '@sapphire/framework';
 import {
   type AutocompleteInteraction,
-  DiscordAPIError,
-  type GuildMember,
   InteractionContextType,
   MessageFlags,
   PermissionFlagsBits,
-  RESTJSONErrorCodes,
   time,
   TimestampStyles,
 } from 'discord.js';
@@ -88,28 +85,6 @@ export class AdminRemindersCommand extends Command {
     }
 
     const user = options.getUser('user', true);
-
-    let guildMember: GuildMember | null = null;
-
-    try {
-      guildMember = await guild.members.fetch(user.id);
-    } catch (error) {
-      if (!(
-        error instanceof DiscordAPIError &&
-        error.code === RESTJSONErrorCodes.UnknownMember
-      )) {
-        throw error;
-      }
-    }
-
-    if (guildMember === null) {
-      await interaction.reply({
-        content: `❌ That user is not a member of this server.`,
-        flags: [MessageFlags.Ephemeral],
-      });
-
-      return;
-    }
 
     const reminderToDelete = options.getInteger('delete');
 

@@ -413,7 +413,10 @@ export class LockdownCommand extends Subcommand {
 
     const newReason = await this.promptReason(interaction, selections.reason);
 
-    if (newReason === undefined) {
+    // Closing the prompt keeps the reason, which another one may have set since.
+    if (newReason === undefined) return;
+
+    if (newReason === '') {
       Reflect.deleteProperty(selections, 'reason');
     } else {
       Reflect.set(selections, 'reason', newReason);
@@ -615,6 +618,7 @@ export class LockdownCommand extends Subcommand {
     return true;
   }
 
+  // Returns the reason, empty to clear it, or undefined if none was submitted.
   private async promptReason(
     interaction: MessageComponentInteraction,
     currentReason?: string,
@@ -643,6 +647,6 @@ export class LockdownCommand extends Subcommand {
 
     await modalSubmit.deferUpdate();
 
-    return reason === '' ? undefined : reason;
+    return reason;
   }
 }

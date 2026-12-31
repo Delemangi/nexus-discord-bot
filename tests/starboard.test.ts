@@ -65,8 +65,13 @@ type Options = {
   onSend?: () => void;
   // Set for a thread in this channel.
   parentId?: string;
+  poll?: {
+    answers: Map<number, { emoji: null | string; text: null | string }>;
+    question: { text: string };
+  };
   // Whether only some of the people who see the starboard see the channel.
   private?: boolean;
+  snapshot?: object;
   stars?: number;
   stickers?: Array<{ name: string }>;
 };
@@ -80,6 +85,7 @@ const setup = (options: Options = {}) => {
     edits: [] as string[],
     embeds: [] as number[],
     fetchedChannels: [] as string[],
+    files: [] as string[][],
     posts: [] as string[],
     stars: options.stars ?? 3,
   };
@@ -100,11 +106,21 @@ const setup = (options: Options = {}) => {
             return Promise.resolve();
           },
           embeds: options.embeds ?? [],
+          messageSnapshots: new Collection(),
         }),
     },
     nsfw: false,
     permissionOverwrites: { cache: new Collection() },
-    send: ({ content, embeds }: { content: string; embeds: unknown[] }) => {
+    send: ({
+      content,
+      embeds,
+      files: sentFiles,
+    }: {
+      content: string;
+      embeds: unknown[];
+      files: string[];
+    }) => {
+      state.files.push(sentFiles);
       state.posts.push(content);
       state.embeds.push(embeds.length);
       options.onSend?.();
@@ -179,6 +195,10 @@ const setup = (options: Options = {}) => {
     guildId: 'g',
     id: 'm',
     inGuild: () => true,
+    messageSnapshots: new Collection(
+      options.snapshot === undefined ? [] : [['s', options.snapshot]],
+    ),
+    poll: options.poll ?? null,
     reactions: {
       cache: {
         find: (predicate: (reaction: unknown) => boolean) =>
@@ -545,6 +565,46 @@ test('copies rich embeds and names stickers of messages without text', async () 
 
   assert.deepEqual(state.embeds, [1]);
   assert.match(state.posts[0] ?? '', STICKER_NOTE);
+});
+
+test('shows the original of forwarded messages', async () => {
+  const { message, state } = setup({
+    content: '',
+    snapshot: {
+      attachments: files(1),
+      content: 'original',
+      embeds: [{ data: { type: 'rich' } }],
+      stickers: [{ name: 'wave' }],
+    },
+  });
+
+  await updateStarboard(message, true);
+
+  assert.ok(
+    state.posts[0]?.endsWith('\n-# Forwarded\n-# Sticker: wave\n> original'),
+  );
+  assert.deepEqual(state.embeds, [1]);
+  assert.deepEqual(state.files, [['https://cdn/f1']]);
+});
+
+test('shows the question and answers of polls', async () => {
+  const { message, state } = setup({
+    content: '',
+    poll: {
+      answers: new Map([
+        [1, { emoji: '🍕', text: 'Yes' }],
+        [2, { emoji: null, text: 'No' }],
+        [3, { emoji: '🤷', text: null }],
+      ]),
+      question: { text: 'Lunch?' },
+    },
+  });
+
+  await updateStarboard(message, true);
+
+  assert.ok(
+    state.posts[0]?.endsWith('\n> 📊 **Lunch?**\n> - 🍕 Yes\n> - No\n> - 🤷'),
+  );
 });
 
 test('keeps escaped sticker names when the quote is cut to fit', async () => {
