@@ -2,6 +2,7 @@ import { CommandOptionsRunTypeEnum } from '@sapphire/framework';
 import { Subcommand } from '@sapphire/plugin-subcommands';
 import {
   ChannelType,
+  type Guild,
   InteractionContextType,
   MessageFlags,
   PermissionFlagsBits,
@@ -27,6 +28,20 @@ const STARBOARD_PERMISSIONS = [
   PermissionFlagsBits.AttachFiles,
   PermissionFlagsBits.ReadMessageHistory,
 ];
+
+const MODLOG_PERMISSIONS = [
+  PermissionFlagsBits.ViewChannel,
+  PermissionFlagsBits.SendMessages,
+];
+
+const NO_AUDIT_LOG_NOTE =
+  '\n⚠️ I need the View Audit Log permission to record bans, kicks and timeouts. Until then, only warnings are recorded.';
+
+// A note for servers where the bot only knows about warnings.
+const getAuditLogNote = (guild: Guild) =>
+  guild.members.me?.permissions.has(PermissionFlagsBits.ViewAuditLog) === false
+    ? NO_AUDIT_LOG_NOTE
+    : '';
 
 const configureChannelOption = (option: SlashCommandChannelOption) =>
   option
@@ -81,7 +96,92 @@ export class ConfigCommand extends Subcommand {
           name: 'starboard',
           type: 'group',
         },
+        {
+          entries: [
+            { chatInputRun: 'chatInputModlogChannel', name: 'channel' },
+            { chatInputRun: 'chatInputModlogDisable', name: 'disable' },
+            { chatInputRun: 'chatInputModlogStatus', name: 'status' },
+          ],
+          name: 'modlog',
+          type: 'group',
+        },
       ],
+    });
+  }
+
+  async chatInputModlogChannel(
+    interaction: Subcommand.ChatInputCommandInteraction,
+  ) {
+    const channel = interaction.options.getChannel('channel', true);
+    const { guild } = interaction;
+    if (!guild) return;
+
+    const { me } = guild.members;
+    const missing =
+      me === null || !('permissionsFor' in channel)
+        ? []
+        : channel.permissionsFor(me).missing(MODLOG_PERMISSIONS);
+
+    if (missing.length > 0) {
+      await interaction.reply({
+        content: `❌ I need these permissions in <#${channel.id}>: ${missing.join(', ')}.`,
+        flags: [MessageFlags.Ephemeral],
+      });
+      return;
+    }
+
+    db.insert(guildConfig)
+      .values({ guildId: guild.id, modlogChannelId: channel.id })
+      .onConflictDoUpdate({
+        set: { modlogChannelId: channel.id, updatedAt: new Date() },
+        target: guildConfig.guildId,
+      })
+      .run();
+
+    await interaction.reply({
+      content: `✅ Moderation actions will be posted in <#${channel.id}>. Everyone who can see it can read them.${getAuditLogNote(guild)}`,
+      flags: [MessageFlags.Ephemeral],
+    });
+  }
+
+  async chatInputModlogDisable(
+    interaction: Subcommand.ChatInputCommandInteraction,
+  ) {
+    const { guildId } = interaction;
+    if (!guildId) return;
+
+    db.update(guildConfig)
+      .set({ modlogChannelId: null, updatedAt: new Date() })
+      .where(eq(guildConfig.guildId, guildId))
+      .run();
+
+    await interaction.reply({
+      content:
+        '✅ Moderation actions are no longer posted. They are still recorded for `/history`.',
+      flags: [MessageFlags.Ephemeral],
+    });
+  }
+
+  async chatInputModlogStatus(
+    interaction: Subcommand.ChatInputCommandInteraction,
+  ) {
+    const { guild } = interaction;
+    if (!guild) return;
+
+    const channelId = db
+      .select({ channelId: guildConfig.modlogChannelId })
+      .from(guildConfig)
+      .where(eq(guildConfig.guildId, guild.id))
+      .get()?.channelId;
+
+    const status =
+      channelId === null || channelId === undefined
+        ? '❌ Moderation actions are not posted anywhere. Use `/config modlog channel` to set a channel.'
+        : `✅ Moderation actions are posted in <#${channelId}>.`;
+
+    await interaction.reply({
+      content: `📋 **Moderation Log**\n\n${status}${getAuditLogNote(guild)}`,
+      flags: [MessageFlags.Ephemeral],
     });
   }
 
@@ -339,6 +439,35 @@ export class ConfigCommand extends Subcommand {
         .setDescription(this.description)
         .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
         .setContexts(InteractionContextType.Guild)
+        .addSubcommandGroup((group) =>
+          group
+            .setName('modlog')
+            .setDescription('Configure where moderation actions are posted')
+            .addSubcommand((subcommand) =>
+              subcommand
+                .setName('channel')
+                .setDescription(
+                  'Post warnings, timeouts, kicks and bans in a channel',
+                )
+                .addChannelOption((option) =>
+                  option
+                    .setName('channel')
+                    .setDescription('The channel for moderation actions')
+                    .addChannelTypes(ChannelType.GuildText)
+                    .setRequired(true),
+                ),
+            )
+            .addSubcommand((subcommand) =>
+              subcommand
+                .setName('disable')
+                .setDescription('Stop posting moderation actions'),
+            )
+            .addSubcommand((subcommand) =>
+              subcommand
+                .setName('status')
+                .setDescription('View where moderation actions are posted'),
+            ),
+        )
         .addSubcommandGroup((group) =>
           group
             .setName('starboard')

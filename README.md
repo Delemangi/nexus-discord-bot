@@ -31,14 +31,20 @@ Reminders set in a server are deleted when they come due after their owner has l
 
 ### Moderation
 
+- `/warn user:@user reason:"..."` - Warn a member, who gets the reason in a DM (requires Timeout Members)
+- `/history user:@user [delete]` - View someone's warnings, timeouts, kicks and bans, also after they left, or delete a warning (requires Timeout Members)
 - `/purge count:50 [user] [bots] [contains]` - Bulk delete messages (1-100, requires Manage Messages), optionally only from a user, from bots, or containing some text; pinned messages are kept
 - `/lockdown activate [duration]` - Lock the server's channels, as no access or read-only, optionally excluding some channels, categories and roles, and ending by itself after a while (requires Administrator)
 - `/lockdown deactivate` - End the lockdown and restore the previous permissions
 - `/lockdown status` - View the active lockdown
 - `/timeout duration:30` - Timeout yourself for a specified duration
 
+Timeouts, kicks and bans are recorded no matter who or what made them, including Discord's own menus, AutoMod and other bots, except timeouts people gave themselves with `/timeout`. This needs the View Audit Log permission, and only covers what happens while the bot is running.
+
 ### Configuration (Admin)
 
+- `/config modlog channel channel:#channel` - Post warnings, timeouts, kicks and bans in a channel
+- `/config modlog disable` / `status` - Stop posting them, or view where they are posted
 - `/config starboard channel:#channel` - Set the starboard channel
 - `/config starboard threshold count:3` - Set the star threshold (default: 3)
 - `/config starboard disable` - Disable starboard
