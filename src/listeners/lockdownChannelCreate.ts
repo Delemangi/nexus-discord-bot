@@ -1,6 +1,7 @@
 import { Listener } from '@sapphire/framework';
 import {
   type ChannelType,
+  type Client,
   Events,
   type NonThreadGuildBasedChannel,
 } from 'discord.js';
@@ -29,6 +30,16 @@ type LockableChannel = NonThreadGuildBasedChannel & {
 const isLockable = (
   channel: NonThreadGuildBasedChannel,
 ): channel is LockableChannel => allowedChannelTypes.has(channel.type);
+
+const getUsername = async (client: Client, userId: string) => {
+  try {
+    const { username } = await client.users.fetch(userId);
+
+    return username;
+  } catch {
+    return 'unknown user';
+  }
+};
 
 // Channels created while a lockdown is active are locked the same way, and
 // restored with the rest when it ends.
@@ -105,9 +116,7 @@ export class LockdownChannelCreateListener extends Listener {
           ...(session.reason !== null && { reason: session.reason }),
           type: 'activation',
           userId: session.userId,
-          username:
-            channel.client.users.cache.get(session.userId)?.username ??
-            'unknown user',
+          username: await getUsername(channel.client, session.userId),
         }),
       );
     } catch (error) {

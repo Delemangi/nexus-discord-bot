@@ -6,6 +6,7 @@ import {
   END_CHECK_INTERVAL,
   END_RETRY_BASE_DELAY,
   END_RETRY_MAX_DELAY,
+  MAX_PARALLEL_ENDS,
 } from '@/constants/lockdown.js';
 import { db } from '@/db/index.js';
 import {
@@ -16,6 +17,7 @@ import {
 import { logger } from '@/logger/index.js';
 import { buildRestoredOverwrites, lockdownReason } from '@/utils/lockdown.js';
 import { startLoop } from '@/utils/loop.js';
+import { createPool, type Pool } from '@/utils/pool.js';
 
 export type EndLockdownResult =
   | { failedCount: number; status: 'partial' }
@@ -193,7 +195,20 @@ const tryEndLockdown = async (
   }
 };
 
-const endDueLockdowns = async (client: Client<true>) => {
+const scheduleRetry = (guildId: string) => {
+  const attempts = (retries.get(guildId)?.attempts ?? 0) + 1;
+
+  retries.set(guildId, {
+    attempts,
+    nextAttemptAt:
+      Date.now() +
+      Math.min(END_RETRY_BASE_DELAY * 2 ** (attempts - 1), END_RETRY_MAX_DELAY),
+  });
+};
+
+// Starts ending the lockdowns that are over. Servers are handled side by side,
+// as restoring a large one can take minutes.
+const endDueLockdowns = (client: Client<true>, pool: Pool) => {
   const sessions = db
     .select()
     .from(lockdownSessions)
@@ -208,34 +223,33 @@ const endDueLockdowns = async (client: Client<true>) => {
 
   for (const session of sessions) {
     const { guildId } = session;
-    const retry = retries.get(guildId);
 
-    if (retry !== undefined && retry.nextAttemptAt > Date.now()) continue;
+    if ((retries.get(guildId)?.nextAttemptAt ?? 0) > Date.now()) continue;
 
-    if (await tryEndLockdown(client, session)) {
-      retries.delete(guildId);
-      continue;
-    }
-
-    const attempts = (retry?.attempts ?? 0) + 1;
-
-    retries.set(guildId, {
-      attempts,
-      nextAttemptAt:
-        Date.now() +
-        Math.min(
-          END_RETRY_BASE_DELAY * 2 ** (attempts - 1),
-          END_RETRY_MAX_DELAY,
-        ),
+    pool.add(guildId, async () => {
+      if (await tryEndLockdown(client, session)) {
+        retries.delete(guildId);
+      } else {
+        scheduleRetry(guildId);
+      }
     });
   }
 };
 
 // Ends lockdowns whose duration is over, including ones that ran out while the
 // bot was offline.
-export const startLockdownScheduler = (client: Client<true>) =>
-  startLoop(
-    async () => endDueLockdowns(client),
+export const startLockdownScheduler = (client: Client<true>) => {
+  const pool = createPool(MAX_PARALLEL_ENDS, 'Failed to end a lockdown:');
+  const stop = startLoop(
+    () => {
+      endDueLockdowns(client, pool);
+    },
     END_CHECK_INTERVAL,
     'Failed to end lockdowns:',
   );
+
+  return async () => {
+    await stop();
+    await pool.idle();
+  };
+};
