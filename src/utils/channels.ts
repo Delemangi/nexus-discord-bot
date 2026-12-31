@@ -38,7 +38,8 @@ const canRolesView = (channel: NonThreadGuildBasedChannel, roles: Role[]) => {
   return [everyone, ...roles].some((role) => role.permissions.has(ViewChannel));
 };
 
-const fetchMember = async (guild: Guild, userId: string) => {
+// The member, or null if they are not in the server (any more).
+export const fetchMember = async (guild: Guild, userId: string) => {
   try {
     // Cached members may have outdated roles, as the bot is not told about
     // changes to them.

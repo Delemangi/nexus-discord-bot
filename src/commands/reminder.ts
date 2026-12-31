@@ -17,6 +17,7 @@ import {
   MAX_CHOICE_NAME_LENGTH,
   MAX_LIST_LENGTH,
   MAX_REMINDER_LENGTH,
+  MAX_REMINDERS_PER_USER,
   MAX_TIME_ZONE_LENGTH,
   MAX_WHEN_LENGTH,
   RECURRENCE_LABELS,
@@ -179,6 +180,16 @@ export class ReminderCommand extends Subcommand {
     if (date === undefined) {
       await interaction.reply({
         content: error,
+        flags: [MessageFlags.Ephemeral],
+      });
+      return;
+    }
+
+    if (
+      getUserReminders(interaction.user.id).length >= MAX_REMINDERS_PER_USER
+    ) {
+      await interaction.reply({
+        content: `❌ You can have at most ${MAX_REMINDERS_PER_USER} reminders. Delete one with \`/reminder delete\` first.`,
         flags: [MessageFlags.Ephemeral],
       });
       return;
