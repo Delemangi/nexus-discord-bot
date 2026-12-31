@@ -123,7 +123,7 @@ test('does not end a lockdown that replaced the one that was due', async () => {
 const createChannel = async (guild: Guild, id = 'new') => {
   let isChanged = false;
   const channel = {
-    client: { users: { cache: new Collection() } },
+    client: { users: { fetch: () => Promise.resolve(ADMIN) } },
     guild,
     guildId: guild.id,
     id,

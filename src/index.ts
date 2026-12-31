@@ -39,7 +39,8 @@ const client = new SapphireClient({
     instance: new SapphireLogger(LogLevel.Info),
   },
   makeCache,
-  partials: [Partials.Message, Partials.Reaction],
+  // Without partial users, removed reactions of uncached people are ignored.
+  partials: [Partials.Message, Partials.Reaction, Partials.User],
   // As many connections as Discord recommends; required from 2,500 servers.
   shards: 'auto',
   sweepers,
