@@ -53,6 +53,7 @@ const componentCounts: number[] = [];
 const createClient = (
   sent: Sent[],
   options: {
+    beforeSend?: (channelId: string) => Promise<void>;
     channelError?: () => Error;
     dmError?: () => Error;
     failingChannel?: string;
@@ -78,6 +79,7 @@ const createClient = (
             content: string;
           }) => {
             await sleep(options.sendDelay ?? 0);
+            await options.beforeSend?.(id);
             options.onSend?.();
             sent.push({ content, to: `channel:${id}` });
             componentCounts.push(components.length);
@@ -232,6 +234,25 @@ test('quotes every line, notes late delivery and fits the message limit', async 
   assert.ok(content.length <= 2_000);
   assert.match(content, QUOTED_LINES);
   assert.match(content, LATE_NOTE);
+});
+
+test('sends to other channels while one is slow', async () => {
+  const order: string[] = [];
+  const sent: Sent[] = [];
+  addReminder({ channelId: 'slow' });
+  addReminder({ channelId: 'fast' });
+  const client = createClient(sent, {
+    beforeSend: async (id) => {
+      order.push(`start ${id}`);
+      await sleep(id === 'slow' ? 50 : 0);
+      order.push(`end ${id}`);
+    },
+  });
+
+  await runOnce(client);
+
+  assert.deepEqual(order, ['start slow', 'start fast', 'end fast', 'end slow']);
+  assert.equal(sent.length, 2);
 });
 
 test('keeps a delivered reminder for snoozing and offers snooze buttons', async () => {

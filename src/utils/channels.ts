@@ -62,6 +62,21 @@ export const fetchMember = async (guild: Guild, userId: string) => {
 const withoutThread = (channel: GuildTextBasedChannel) =>
   channel.isThread() ? channel.parent : channel;
 
+// Everything about a role that canRolesView looks at, for these channels.
+const getRoleEffect = (role: Role, channels: NonThreadGuildBasedChannel[]) =>
+  [
+    role.id === channels[0]?.guild.roles.everyone.id,
+    role.permissions.has(ViewChannel),
+    ...channels.flatMap(({ permissionOverwrites }) => {
+      const overwrite = permissionOverwrites.cache.get(role.id);
+
+      return [
+        overwrite?.allow.has(ViewChannel) === true,
+        overwrite?.deny.has(ViewChannel) === true,
+      ];
+    }),
+  ].join(',');
+
 // Whether someone who can see `target` may not be able to see `source`, so
 // that copying a message there would reveal it.
 export const isPrivateFrom = async (
@@ -79,11 +94,20 @@ export const isPrivateFrom = async (
 
   // Administrators see everything, and roles of bots do not say what people
   // can see.
-  const roles = guild.roles.cache
+  const allRoles = guild.roles.cache
     .filter(
       (role) =>
         role.tags?.botId === undefined && !role.permissions.has(Administrator),
     )
+    .values();
+  // Roles that affect both channels in the same way count once, as servers can
+  // have hundreds.
+  const roles = new Map(
+    Array.from(allRoles, (role) => [
+      getRoleEffect(role, [channel, audience]),
+      role,
+    ]),
+  )
     .values()
     .toArray();
 

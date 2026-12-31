@@ -13,6 +13,7 @@ import { logger } from '@/logger/index.js';
 import { SapphireLogger } from '@/logger/sapphire.js';
 import { startLockdownScheduler } from '@/services/lockdown.js';
 import { startReminderScheduler } from '@/services/reminderScheduler.js';
+import { makeCache, sweepers } from '@/utils/cache.js';
 
 const token = process.env['TOKEN'];
 
@@ -37,7 +38,11 @@ const client = new SapphireClient({
   logger: {
     instance: new SapphireLogger(LogLevel.Info),
   },
+  makeCache,
   partials: [Partials.Message, Partials.Reaction],
+  // As many connections as Discord recommends; required from 2,500 servers.
+  shards: 'auto',
+  sweepers,
 });
 
 const stopHandlers: Array<() => Promise<void>> = [];

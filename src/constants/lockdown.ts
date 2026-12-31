@@ -101,6 +101,9 @@ export const LOCKDOWN_DURATIONS = [
 
 export const END_CHECK_INTERVAL = 10_000;
 
+// Servers whose lockdowns are ended at the same time.
+export const MAX_PARALLEL_ENDS = 5;
+
 // Lockdowns that fail to end are tried again after a minute, then after twice
 // as long each time, up to an hour.
 export const END_RETRY_BASE_DELAY = 60_000;

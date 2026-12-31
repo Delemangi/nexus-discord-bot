@@ -5,7 +5,7 @@ import { logger } from '@/logger/index.js';
 // resolves once any run in progress has finished, so shutdown never interrupts
 // one.
 export const startLoop = (
-  run: () => Promise<void>,
+  run: () => Promise<void> | void,
   interval: number,
   errorMessage: string,
 ) => {

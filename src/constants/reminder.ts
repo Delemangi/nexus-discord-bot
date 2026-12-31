@@ -1,5 +1,8 @@
 export const CHECK_INTERVAL = 10_000;
 
+// Channels that are sent reminders at the same time.
+export const MAX_PARALLEL_CHANNELS = 10;
+
 // Reminders delivered more than this long after they were due get a note.
 export const LATE_THRESHOLD = 60_000;
 

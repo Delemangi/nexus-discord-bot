@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
+import { MAX_PARALLEL_ENDS } from '@/constants/lockdown.js';
 import { db } from '@/db/index.js';
 import {
   lockdownOverwrites,
@@ -95,12 +96,18 @@ test('does not end a lockdown that replaced the one that was due', async () => {
     createdAt: new Date(Date.now() - 3_600_000),
     endsAt: new Date(Date.now() - 1_000),
   };
-  addLockdown('slow', old);
+  const slowIds = Array.from(
+    { length: MAX_PARALLEL_ENDS },
+    (_, index) => `slow${index}`,
+  );
+
+  for (const id of slowIds) addLockdown(id, old);
+
   const replaced = addLockdown('g', old);
   const guild = createGuild('g');
-  const guilds = [createGuild('slow', 100), guild];
+  const guilds = [...slowIds.map((id) => createGuild(id, 100)), guild];
 
-  // The scheduler is busy with the first server meanwhile.
+  // The scheduler is busy with the other servers meanwhile.
   const stop = startLockdownScheduler({
     guilds: { cache: new Collection(guilds.map((entry) => [entry.id, entry])) },
     user: ADMIN,

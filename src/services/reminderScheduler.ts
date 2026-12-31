@@ -12,6 +12,7 @@ import { MAX_MESSAGE_LENGTH } from '@/constants/discord.js';
 import {
   CHECK_INTERVAL,
   LATE_THRESHOLD,
+  MAX_PARALLEL_CHANNELS,
   RECURRENCE_LABELS,
   type ReminderRecurrence,
   RETRY_BASE_DELAY,
@@ -26,6 +27,7 @@ import { fetchMember } from '@/utils/channels.js';
 import { isTemporaryError } from '@/utils/errors.js';
 import { startLoop } from '@/utils/loop.js';
 import { truncateText } from '@/utils/messages.js';
+import { createPool, type Pool } from '@/utils/pool.js';
 import { nextOccurrence } from '@/utils/recurrence.js';
 
 type Retry = {
@@ -259,45 +261,28 @@ const isOwnerGone = async (
   }
 };
 
-const processReminders = async (client: Client) => {
-  const dueReminders = await db
-    .select()
-    .from(reminders)
-    .where(lte(reminders.remindAt, new Date()));
+// Deletes a due reminder whose owner left, unless it was given a new time in
+// the meantime.
+const deleteDueReminder = ({ id, remindAt }: Reminder) => {
+  const { changes } = db
+    .delete(reminders)
+    .where(and(eq(reminders.id, id), eq(reminders.remindAt, remindAt)))
+    .run();
+  retries.delete(id);
 
-  // Forget retries of reminders that were deleted or given a new time.
-  const dueTimes = new Map(
-    dueReminders.map(({ id, remindAt }) => [id, remindAt.getTime()]),
-  );
-
-  for (const [id, { remindAt }] of retries) {
-    if (dueTimes.get(id) !== remindAt) retries.delete(id);
+  if (changes > 0) {
+    logger.info(`Deleted reminder ${id}, as its owner left the server`);
   }
+};
 
-  try {
-    for (const dueReminder of dueReminders) {
-      const { id } = dueReminder;
-      const nextAttemptAt = retries.get(id)?.nextAttemptAt ?? 0;
+// Sends the due reminders of one channel, one after another.
+const processChannel = async (client: Client, dueReminders: Reminder[]) => {
+  for (const dueReminder of dueReminders) {
+    const { id } = dueReminder;
 
-      if (nextAttemptAt > Date.now()) continue;
-
+    try {
       if (await isOwnerGone(client, dueReminder)) {
-        // It may have been given a new time in the meantime, which it keeps.
-        const { changes } = db
-          .delete(reminders)
-          .where(
-            and(
-              eq(reminders.id, id),
-              eq(reminders.remindAt, dueReminder.remindAt),
-            ),
-          )
-          .run();
-        retries.delete(id);
-
-        if (changes > 0) {
-          logger.info(`Deleted reminder ${id}, as its owner left the server`);
-        }
-
+        deleteDueReminder(dueReminder);
         continue;
       }
 
@@ -311,23 +296,62 @@ const processReminders = async (client: Client) => {
       if (reminder === undefined) continue;
 
       await processReminder(client, reminder);
+    } catch (error) {
+      logger.error(`Failed to process reminder ${id}:`, error);
     }
-  } finally {
-    // Delivered reminders can only be snoozed for a while.
-    db.delete(deliveredReminders)
-      .where(
-        lt(
-          deliveredReminders.deliveredAt,
-          new Date(Date.now() - SNOOZE_WINDOW),
-        ),
-      )
-      .run();
   }
 };
 
-export const startReminderScheduler = (client: Client) =>
-  startLoop(
-    async () => processReminders(client),
+// Starts sending the due reminders. Channels are handled side by side, so that
+// a busy or slow one does not delay the others; ones still being handled since
+// an earlier check are left to finish.
+const processReminders = (client: Client, pool: Pool) => {
+  const dueReminders = db
+    .select()
+    .from(reminders)
+    .where(lte(reminders.remindAt, new Date()))
+    .orderBy(reminders.remindAt)
+    .all();
+
+  // Forget retries of reminders that were deleted or given a new time.
+  const dueTimes = new Map(
+    dueReminders.map(({ id, remindAt }) => [id, remindAt.getTime()]),
+  );
+
+  for (const [id, { remindAt }] of retries) {
+    if (dueTimes.get(id) !== remindAt) retries.delete(id);
+  }
+
+  const ready = dueReminders.filter(
+    ({ id }) => (retries.get(id)?.nextAttemptAt ?? 0) <= Date.now(),
+  );
+
+  const byChannel = Map.groupBy(ready, ({ channelId }) => channelId);
+
+  for (const [channelId, channelReminders] of byChannel) {
+    pool.add(channelId, async () => processChannel(client, channelReminders));
+  }
+
+  // Delivered reminders can only be snoozed for a while.
+  db.delete(deliveredReminders)
+    .where(
+      lt(deliveredReminders.deliveredAt, new Date(Date.now() - SNOOZE_WINDOW)),
+    )
+    .run();
+};
+
+export const startReminderScheduler = (client: Client) => {
+  const pool = createPool(MAX_PARALLEL_CHANNELS, 'Failed to send reminders:');
+  const stop = startLoop(
+    () => {
+      processReminders(client, pool);
+    },
     CHECK_INTERVAL,
     'Failed to process reminders:',
   );
+
+  return async () => {
+    await stop();
+    await pool.idle();
+  };
+};
