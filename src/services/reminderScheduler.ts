@@ -282,9 +282,22 @@ const processReminders = async (client: Client) => {
       if (nextAttemptAt > Date.now()) continue;
 
       if (await isOwnerGone(client, dueReminder)) {
-        db.delete(reminders).where(eq(reminders.id, id)).run();
+        // It may have been given a new time in the meantime, which it keeps.
+        const { changes } = db
+          .delete(reminders)
+          .where(
+            and(
+              eq(reminders.id, id),
+              eq(reminders.remindAt, dueReminder.remindAt),
+            ),
+          )
+          .run();
         retries.delete(id);
-        logger.info(`Deleted reminder ${id}, as its owner left the server`);
+
+        if (changes > 0) {
+          logger.info(`Deleted reminder ${id}, as its owner left the server`);
+        }
+
         continue;
       }
 

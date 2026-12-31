@@ -172,6 +172,23 @@ test('deletes server reminders of people who left', async () => {
   assert.equal(db.select().from(reminders).all().length, 0);
 });
 
+test('keeps a new time given while the owner is looked up', async () => {
+  const sent: Sent[] = [];
+  addReminder();
+  const memberError = () => {
+    db.update(reminders)
+      .set({ remindAt: new Date(Date.now() + 3_600_000) })
+      .run();
+
+    return unknownMember();
+  };
+
+  await runOnce(createClient(sent, { memberError }));
+
+  assert.equal(sent.length, 0);
+  assert.equal(db.select().from(reminders).all().length, 1);
+});
+
 test('still sends reminders when their owner cannot be looked up', async () => {
   const sent: Sent[] = [];
   addReminder();

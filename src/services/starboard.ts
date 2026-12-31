@@ -158,7 +158,11 @@ const getPollText = ({ poll }: Message) =>
         `📊 **${escapeMarkdown(poll.question.text ?? '')}**`,
         ...poll.answers
           .values()
-          .map(({ text }) => `- ${escapeMarkdown(text ?? '')}`),
+          .map(({ emoji, text }) =>
+            ['-', emoji?.toString(), escapeMarkdown(text ?? '')]
+              .filter(Boolean)
+              .join(' '),
+          ),
       ].join('\n');
 
 const buildContent = (message: Message, starCount: number, emoji: string) => {

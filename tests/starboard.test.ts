@@ -65,7 +65,10 @@ type Options = {
   onSend?: () => void;
   // Set for a thread in this channel.
   parentId?: string;
-  poll?: { answers: Map<number, { text: string }>; question: { text: string } };
+  poll?: {
+    answers: Map<number, { emoji: null | string; text: null | string }>;
+    question: { text: string };
+  };
   // Whether only some of the people who see the starboard see the channel.
   private?: boolean;
   snapshot?: object;
@@ -589,8 +592,9 @@ test('shows the question and answers of polls', async () => {
     content: '',
     poll: {
       answers: new Map([
-        [1, { text: 'Yes' }],
-        [2, { text: 'No' }],
+        [1, { emoji: '🍕', text: 'Yes' }],
+        [2, { emoji: null, text: 'No' }],
+        [3, { emoji: '🤷', text: null }],
       ]),
       question: { text: 'Lunch?' },
     },
@@ -598,7 +602,9 @@ test('shows the question and answers of polls', async () => {
 
   await updateStarboard(message, true);
 
-  assert.ok(state.posts[0]?.endsWith('\n> 📊 **Lunch?**\n> - Yes\n> - No'));
+  assert.ok(
+    state.posts[0]?.endsWith('\n> 📊 **Lunch?**\n> - 🍕 Yes\n> - No\n> - 🤷'),
+  );
 });
 
 test('keeps escaped sticker names when the quote is cut to fit', async () => {
