@@ -1,4 +1,8 @@
-import { ContextMenuCommandBuilder, PermissionFlagsBits } from 'discord.js';
+import {
+  ContextMenuCommandBuilder,
+  HTTPError,
+  PermissionFlagsBits,
+} from 'discord.js';
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 
@@ -13,10 +17,16 @@ import { requireTestDatabase } from './helpers.js';
 
 requireTestDatabase();
 
+const { ManageThreads, SendMessages, SendMessagesInThreads, ViewChannel } =
+  PermissionFlagsBits;
+
 const SUGGESTION = /"value":"(?<value>[^"]*)"/u;
 const IN_CHANNEL = /^✅ I'll remind you/u;
 const IN_DM = /^✅ You can't write in this channel/u;
-const NOT_UNDERSTOOD = /^❌ I couldn't understand/u;
+const NOT_UNDERSTOOD = /^❌ I couldn't understand[\s\S]*\n> Reply$/u;
+const TRY_AGAIN = /try again later/u;
+
+const makeError = (status: number) => new HTTPError(status, '', 'GET', '', {});
 
 const call = async (method: unknown, self: object, ...values: unknown[]) => {
   assert.ok(typeof method === 'function');
@@ -62,7 +72,8 @@ const submit = async (
       },
       guildId: '1',
       memberPermissions: {
-        has: (permission: bigint) => permissions.includes(permission),
+        has: (permission: bigint) =>
+          permission === ViewChannel || permissions.includes(permission),
       },
       reply: ({ content }: { content: string }) => {
         replies.push(content);
@@ -75,9 +86,6 @@ const submit = async (
 
   return replies[0] ?? '';
 };
-
-const { ManageThreads, SendMessages, SendMessagesInThreads } =
-  PermissionFlagsBits;
 
 beforeEach(() => {
   db.delete(reminders).run();
@@ -113,7 +121,12 @@ test('does not post in threads where the person cannot write', async () => {
   };
   const hidden = {
     channel: null,
-    client: { channels: { fetch: () => Promise.reject(new Error('hidden')) } },
+    client: { channels: { fetch: () => Promise.reject(makeError(403)) } },
+  };
+
+  const unreachable = {
+    channel: null,
+    client: { channels: { fetch: () => Promise.reject(makeError(503)) } },
   };
 
   assert.match(await submit(locked, permissions), IN_DM);
@@ -124,6 +137,11 @@ test('does not post in threads where the person cannot write', async () => {
   assert.match(await submit(uncached, [SendMessages]), IN_DM);
   assert.match(await submit(uncached, permissions), IN_CHANNEL);
   assert.match(await submit(hidden, permissions), IN_DM);
+
+  // Nothing is saved when Discord cannot say what the channel is.
+  const count = db.select().from(reminders).all().length;
+  assert.match(await submit(unreachable, permissions), TRY_AGAIN);
+  assert.equal(db.select().from(reminders).all().length, count);
 });
 
 test('shows its name in the menu as written', async () => {

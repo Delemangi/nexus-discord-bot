@@ -1,4 +1,9 @@
-import { type Client, DiscordAPIError, HTTPError } from 'discord.js';
+import {
+  type Client,
+  DiscordAPIError,
+  HTTPError,
+  PermissionFlagsBits,
+} from 'discord.js';
 import { eq } from 'drizzle-orm';
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
@@ -16,6 +21,7 @@ import { requireTestDatabase } from './helpers.js';
 
 requireTestDatabase();
 
+const CANNOT_WRITE_NOTE = /because you can't write in <#c>/u;
 const FALLBACK_NOTE = /couldn't post in <#gone>/u;
 const QUOTED_LINES = /^🔔 <@u> Reminder:\n> a\n> a\n/u;
 const LATE_NOTE = /Sent late/u;
@@ -57,6 +63,7 @@ const createClient = (
     channelError?: () => Error;
     dmError?: () => Error;
     failingChannel?: string;
+    isReadOnly?: boolean;
     memberError?: () => Error;
     onSend?: () => void;
     sendDelay?: number;
@@ -70,7 +77,14 @@ const createClient = (
         }
 
         return {
+          isDMBased: () => false,
           isSendable: () => true,
+          isThread: () => false,
+          permissionsFor: () => ({
+            has: (permission: bigint) =>
+              options.isReadOnly !== true ||
+              permission !== PermissionFlagsBits.SendMessages,
+          }),
           send: async ({
             components,
             content,
@@ -454,4 +468,15 @@ test('gives up on a reminder that keeps failing for a day', async (t) => {
 
   assert.equal(db.select().from(reminders).all().length, 0);
   assert.equal(db.select().from(deliveredReminders).all().length, 0);
+});
+
+test('sends a DM when the owner can no longer write in the channel', async () => {
+  const sent: Sent[] = [];
+  addReminder();
+
+  await runOnce(createClient(sent, { isReadOnly: true }));
+
+  const { content, to } = onlySent(sent);
+  assert.equal(to, 'dm:u');
+  assert.match(content, CANNOT_WRITE_NOTE);
 });

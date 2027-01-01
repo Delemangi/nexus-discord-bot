@@ -2,6 +2,7 @@ import {
   type ActionRowBuilder,
   type ButtonBuilder,
   type Client,
+  type GuildMember,
   time,
   TimestampStyles,
 } from 'discord.js';
@@ -23,7 +24,7 @@ import {
 import { db } from '@/db/index.js';
 import { deliveredReminders, type Reminder, reminders } from '@/db/schema.js';
 import { logger } from '@/logger/index.js';
-import { fetchMember } from '@/utils/channels.js';
+import { canMemberWrite, fetchMember } from '@/utils/channels.js';
 import { isTemporaryError } from '@/utils/errors.js';
 import { startLoop } from '@/utils/loop.js';
 import { truncateText } from '@/utils/messages.js';
@@ -57,9 +58,11 @@ const deliverReminder = async (
   {
     components,
     isLastAttempt,
+    owner,
   }: {
     components: Array<ActionRowBuilder<ButtonBuilder>>;
     isLastAttempt: boolean;
+    owner: GuildMember | undefined;
   },
 ) => {
   // Reminders that come due while the bot is offline are sent late; say so.
@@ -76,11 +79,21 @@ const deliverReminder = async (
   // failed.
   const nonce = `${reminder.id}-${Math.floor(reminder.remindAt.getTime() / 1_000)}`;
 
+  let problem = "I couldn't post";
+
   if (reminder.guildId !== null) {
     try {
       const channel = await client.channels.fetch(reminder.channelId);
 
-      if (channel?.isSendable()) {
+      // Reminders must not let people post where they cannot write (any more).
+      const isAllowed =
+        channel === null ||
+        owner === undefined ||
+        canMemberWrite(channel, owner);
+
+      if (!isAllowed) {
+        problem = "you can't write";
+      } else if (channel?.isSendable()) {
         await channel.send({
           allowedMentions: { users: [reminder.userId] },
           components,
@@ -110,7 +123,7 @@ const deliverReminder = async (
   const fallback =
     reminder.guildId === null
       ? ''
-      : `\n-# Sent here because I couldn't post in <#${reminder.channelId}>.`;
+      : `\n-# Sent here because ${problem} in <#${reminder.channelId}>.`;
   const user = await client.users.fetch(reminder.userId);
 
   await user.send({
@@ -191,7 +204,11 @@ const scheduleRetry = (
   });
 };
 
-const processReminder = async (client: Client, reminder: Reminder) => {
+const processReminder = async (
+  client: Client,
+  reminder: Reminder,
+  owner: GuildMember | undefined,
+) => {
   const retry = retries.get(reminder.id);
   const isLastAttempt = isLastRetry(retry);
   const deliveredId = saveDelivered(reminder, retry);
@@ -201,6 +218,7 @@ const processReminder = async (client: Client, reminder: Reminder) => {
       await deliverReminder(client, reminder, {
         components: [buildSnoozeButtons(deliveredId)],
         isLastAttempt,
+        owner,
       });
     } catch (error) {
       if (!isLastAttempt && isTemporaryError(error)) {
@@ -241,23 +259,24 @@ const processReminder = async (client: Client, reminder: Reminder) => {
   }
 };
 
-// Whether the reminder belongs to a server that its owner has left.
-const isOwnerGone = async (
+// The member of the server that the reminder belongs to, null if they have left
+// it, or undefined if it is not for a server or that cannot be found out.
+const fetchOwner = async (
   client: Client,
   { guildId, id, userId }: Reminder,
 ) => {
   const guild = guildId === null ? undefined : client.guilds.cache.get(guildId);
 
   // Without the server, its members cannot be looked up.
-  if (guild?.available !== true) return false;
+  if (guild?.available !== true) return undefined;
 
   try {
-    return (await fetchMember(guild, userId)) === null;
+    return await fetchMember(guild, userId);
   } catch (error) {
     // Better to send a reminder too many than to lose one.
     logger.warn(`Failed to look up the owner of reminder ${id}:`, error);
 
-    return false;
+    return undefined;
   }
 };
 
@@ -281,7 +300,9 @@ const processChannel = async (client: Client, dueReminders: Reminder[]) => {
     const { id } = dueReminder;
 
     try {
-      if (await isOwnerGone(client, dueReminder)) {
+      const owner = await fetchOwner(client, dueReminder);
+
+      if (owner === null) {
         deleteDueReminder(dueReminder);
         continue;
       }
@@ -295,7 +316,7 @@ const processChannel = async (client: Client, dueReminders: Reminder[]) => {
 
       if (reminder === undefined) continue;
 
-      await processReminder(client, reminder);
+      await processReminder(client, reminder, owner);
     } catch (error) {
       logger.error(`Failed to process reminder ${id}:`, error);
     }

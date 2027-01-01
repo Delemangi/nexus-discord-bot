@@ -1,15 +1,20 @@
 import {
   type BaseInteraction,
+  type Channel,
   ChannelType,
   DiscordAPIError,
   type Guild,
+  type GuildMember,
   type GuildTextBasedChannel,
   type NonThreadGuildBasedChannel,
   OverwriteType,
   PermissionFlagsBits,
+  type PermissionsBitField,
   RESTJSONErrorCodes,
   type Role,
 } from 'discord.js';
+
+import { isTemporaryError } from '@/utils/errors.js';
 
 const {
   Administrator,
@@ -65,7 +70,21 @@ export const fetchMember = async (guild: Guild, userId: string) => {
   }
 };
 
+// Whether these permissions in a channel are enough to write there.
+const allowsWriting = (
+  channel: Channel,
+  permissions: null | Readonly<PermissionsBitField>,
+) => {
+  if (permissions?.has(ViewChannel) !== true) return false;
+
+  return channel.isThread()
+    ? permissions.has(SendMessagesInThreads) &&
+        (channel.locked !== true || permissions.has(ManageThreads))
+    : permissions.has(SendMessages);
+};
+
 // Whether the user of an interaction may write in the channel it was used in.
+// Throws when that cannot be found out right now.
 export const canWrite = async ({
   channel: cachedChannel,
   channelId,
@@ -75,21 +94,25 @@ export const canWrite = async ({
   BaseInteraction,
   'channel' | 'channelId' | 'client' | 'memberPermissions'
 >) => {
-  if (channelId === null || memberPermissions === null) return false;
+  if (channelId === null) return false;
 
   try {
     // Archived threads are not cached.
     const channel = cachedChannel ?? (await client.channels.fetch(channelId));
 
-    return channel?.isThread() === true
-      ? memberPermissions.has(SendMessagesInThreads) &&
-          (channel.locked !== true || memberPermissions.has(ManageThreads))
-      : channel !== null && memberPermissions.has(SendMessages);
-  } catch {
+    return channel !== null && allowsWriting(channel, memberPermissions);
+  } catch (error) {
+    if (isTemporaryError(error)) throw error;
+
     // The bot cannot see the channel, so it could not post there either.
     return false;
   }
 };
+
+// Whether a member may write in a channel of their server.
+export const canMemberWrite = (channel: Channel, member: GuildMember) =>
+  !channel.isDMBased() &&
+  allowsWriting(channel, channel.permissionsFor(member));
 
 // Threads have the permissions of the channel they are in.
 const withoutThread = (channel: GuildTextBasedChannel) =>

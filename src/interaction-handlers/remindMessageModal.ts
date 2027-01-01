@@ -46,11 +46,17 @@ export class RemindMessageModalHandler extends InteractionHandler {
       guildId === null
         ? messageLink(channelId, messageId)
         : messageLink(channelId, messageId, guildId);
-    const content = await createReminder(interaction, {
+    const { content, isCreated } = await createReminder(interaction, {
       message: `${text} ${link}`.trim(),
       when: fields.getTextInputValue(REMIND_MESSAGE_INPUT.When),
     });
 
-    await interaction.reply({ content, flags: [MessageFlags.Ephemeral] });
+    // The form is gone by now, so give back what was written in it.
+    const note = isCreated || text === '' ? '' : `\nYour text was:\n> ${text}`;
+
+    await interaction.reply({
+      content: `${content}${note}`,
+      flags: [MessageFlags.Ephemeral],
+    });
   }
 }
