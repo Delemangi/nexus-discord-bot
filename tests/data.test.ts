@@ -1,4 +1,10 @@
-import { Client, type Guild, OverwriteType } from 'discord.js';
+import {
+  Client,
+  DiscordAPIError,
+  type Guild,
+  HTTPError,
+  OverwriteType,
+} from 'discord.js';
 import { getTableColumns, is } from 'drizzle-orm';
 import { SQLiteTable } from 'drizzle-orm/sqlite-core';
 import assert from 'node:assert/strict';
@@ -6,6 +12,7 @@ import { beforeEach, test } from 'node:test';
 
 import { db } from '@/db/index.js';
 import * as schema from '@/db/schema.js';
+import { GuildJoinListener } from '@/listeners/guildJoin.js';
 import { startGuildDataCleanup } from '@/services/guildData.js';
 import { deleteUserData, exportUserData } from '@/services/userData.js';
 
@@ -70,11 +77,27 @@ const addData = (guildId: string, userId = 'ana') => {
     .run();
 };
 
-const cleanUpOnce = async (...guildIds: string[]) => {
+const notInGuild = () =>
+  Promise.reject(
+    new DiscordAPIError(
+      { code: 10_004, message: 'Unknown Guild' },
+      10_004,
+      404,
+      'GET',
+      '',
+      {},
+    ),
+  );
+
+const cleanUpOnce = async (
+  guildIds: string[],
+  askDiscord: () => Promise<unknown> = notInGuild,
+) => {
   const client = new Client({ intents: [] });
   for (const id of guildIds) {
     client.guilds.cache.set(id, { id } as unknown as Guild);
   }
+  Reflect.set(client.guilds, 'fetch', askDiscord);
   await startGuildDataCleanup(client)();
   await client.destroy();
 };
@@ -90,7 +113,7 @@ test('deletes the data of a server 30 days after leaving it', async () => {
   addData('left');
   addData('joined');
 
-  await cleanUpOnce('joined');
+  await cleanUpOnce(['joined']);
   assert.deepEqual(
     departed().map(({ guildId }) => guildId),
     ['left'],
@@ -104,7 +127,7 @@ test('deletes the data of a server 30 days after leaving it', async () => {
   // It is not noticed again each time.
   const noticedAt = new Date(Date.now() - 31 * DAY);
   db.update(schema.departedGuilds).set({ noticedAt }).run();
-  await cleanUpOnce('joined');
+  await cleanUpOnce(['joined']);
 
   assert.deepEqual(departed(), []);
   for (const guildIds of guildsWithData()) {
@@ -120,9 +143,48 @@ test('keeps the data of a server that the bot is added back to', async () => {
     .values({ guildId: 'back', noticedAt: new Date(0) })
     .run();
 
-  await cleanUpOnce('back');
+  await cleanUpOnce(['back']);
 
   assert.deepEqual(departed(), []);
+  assert.equal(db.select().from(schema.reminders).all().length, 1);
+});
+
+test('starts the 30 days again as soon as the bot is added back', () => {
+  db.insert(schema.departedGuilds).values({ guildId: 'back' }).run();
+  const run: unknown = Reflect.get(GuildJoinListener.prototype, 'run');
+  assert.ok(typeof run === 'function');
+
+  Reflect.apply(run, {}, [{ id: 'back' }]);
+
+  assert.deepEqual(departed(), []);
+});
+
+test('deletes nothing unless Discord confirms that the bot left', async () => {
+  addData('left');
+  db.insert(schema.departedGuilds)
+    .values({ guildId: 'left', noticedAt: new Date(0) })
+    .run();
+
+  // Discord is down.
+  await cleanUpOnce([], () =>
+    Promise.reject(new HTTPError(503, '', 'GET', '', {})),
+  );
+  assert.equal(departed().length, 1);
+
+  // It is added back while Discord answers.
+  await cleanUpOnce([], () => {
+    db.delete(schema.departedGuilds).run();
+    return notInGuild();
+  });
+  assert.equal(departed().length, 0);
+
+  // The bot is in it after all.
+  db.insert(schema.departedGuilds)
+    .values({ guildId: 'left', noticedAt: new Date(0) })
+    .run();
+  await cleanUpOnce([], () => Promise.resolve({}));
+  assert.equal(departed().length, 0);
+
   assert.equal(db.select().from(schema.reminders).all().length, 1);
 });
 
@@ -136,7 +198,7 @@ test('keeps reminders from DMs', async () => {
     })
     .run();
 
-  await cleanUpOnce();
+  await cleanUpOnce([]);
 
   assert.deepEqual(departed(), []);
   assert.equal(db.select().from(schema.reminders).all().length, 1);
@@ -149,6 +211,17 @@ test('exports only what someone may know about themselves', () => {
     .values({ timezone: 'Europe/Skopje', userId: 'ana' })
     .run();
 
+  // Ana also moderated someone.
+  db.insert(schema.moderationActions)
+    .values({
+      guildId: 'g1',
+      moderatorId: 'ana',
+      reason: 'secret',
+      type: 'kick',
+      userId: 'ben',
+    })
+    .run();
+
   const data = exportUserData('ana');
   const text = JSON.stringify(data);
 
@@ -157,6 +230,9 @@ test('exports only what someone may know about themselves', () => {
   assert.equal(data.settings.length, 1);
   assert.equal(data.starboardPosts.length, 1);
   assert.equal(data.moderationActions.length, 2);
+  assert.equal(data.moderationActionsTaken.length, 1);
+  assert.equal(data.lockdowns.length, 1);
+  assert.equal(data.temporaryVoiceChannels.length, 1);
   assert.ok(text.includes('spam'));
   for (const hidden of ['secret', 'mod"', 'g2', 'ben']) {
     assert.ok(!text.includes(hidden));

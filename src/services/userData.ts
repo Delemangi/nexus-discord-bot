@@ -4,19 +4,32 @@ import { MODERATION_TYPE } from '@/constants/moderation.js';
 import { db } from '@/db/index.js';
 import {
   deliveredReminders,
+  lockdownSessions,
   moderationActions,
   reminders,
   starboardMessages,
+  temporaryVoiceChannels,
   userSettings,
 } from '@/db/schema.js';
 
-// What is stored about someone, for them to read. Who moderated them is left
-// out, and so are reasons that they were not told.
+// What is stored about someone, for them to read. Other people are left out, and
+// so are reasons that they were not told.
 export const exportUserData = (userId: string) => ({
   deliveredReminders: db
     .select()
     .from(deliveredReminders)
     .where(eq(deliveredReminders.userId, userId))
+    .all(),
+  lockdowns: db
+    .select({
+      createdAt: lockdownSessions.createdAt,
+      endsAt: lockdownSessions.endsAt,
+      guildId: lockdownSessions.guildId,
+      reason: lockdownSessions.reason,
+      type: lockdownSessions.type,
+    })
+    .from(lockdownSessions)
+    .where(eq(lockdownSessions.userId, userId))
     .all(),
   moderationActions: db
     .select()
@@ -30,6 +43,15 @@ export const exportUserData = (userId: string) => ({
       type,
       ...(type === MODERATION_TYPE.WARNING && { reason }),
     })),
+  moderationActionsTaken: db
+    .select({
+      createdAt: moderationActions.createdAt,
+      guildId: moderationActions.guildId,
+      type: moderationActions.type,
+    })
+    .from(moderationActions)
+    .where(eq(moderationActions.moderatorId, userId))
+    .all(),
   reminders: db
     .select()
     .from(reminders)
@@ -45,10 +67,15 @@ export const exportUserData = (userId: string) => ({
     .from(starboardMessages)
     .where(eq(starboardMessages.authorId, userId))
     .all(),
+  temporaryVoiceChannels: db
+    .select()
+    .from(temporaryVoiceChannels)
+    .where(eq(temporaryVoiceChannels.ownerId, userId))
+    .all(),
 });
 
-// Deletes what belongs to someone themselves. Their moderation history and
-// starboard posts belong to the servers.
+// Deletes what belongs to someone themselves. The rest, such as their moderation
+// history and starboard posts, belongs to the servers.
 export const deleteUserData = (userId: string) => {
   db.transaction((tx) => {
     for (const table of [deliveredReminders, reminders, userSettings]) {

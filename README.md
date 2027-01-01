@@ -23,7 +23,7 @@ The database is created in `data/` and migrated automatically on startup.
 - `/my-data export` - Get a file with what the bot has stored about you
 - `/my-data delete` - Delete your reminders and timezone, in every server
 
-Warnings, timeouts, kicks, bans and starboard posts belong to the server, so `/my-data delete` keeps them. When the bot is removed from a server, all data of that server, including reminders set in it, is deleted after 30 days, unless the bot is added back before.
+Warnings, timeouts, kicks, bans, lockdowns, temporary voice channels and starboard posts belong to the server, so `/my-data delete` keeps them. When the bot is removed from a server, all data of that server, including the reminders for its channels, is deleted after 30 days, unless the bot is added back before. Reminders that are sent in a DM are kept, as they belong to the person.
 
 ### Reminders
 

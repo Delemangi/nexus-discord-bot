@@ -35,7 +35,7 @@ export class MyDataCommand extends Subcommand {
         ),
       ],
       content:
-        '🗑️ This deletes all your reminders, in every server, and your timezone. It cannot be undone.\n\nWarnings, timeouts, kicks, bans and starboard posts belong to the server they are from, so they stay. A starboard post is removed when you delete the original message.',
+        '🗑️ This deletes all your reminders, in every server, and your timezone. It cannot be undone.\n\nWarnings, timeouts, kicks, bans, lockdowns, temporary voice channels and starboard posts belong to the server they are from, so they stay. A starboard post is removed when you delete the original message.',
       flags: [MessageFlags.Ephemeral],
     });
   }
