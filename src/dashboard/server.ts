@@ -1,5 +1,4 @@
-import type { Client } from 'discord.js';
-
+import { type Client, Status } from 'discord.js';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   createServer,
@@ -12,6 +11,8 @@ import {
   LOGIN_LIFETIME,
   MAX_FORM_SIZE,
   MAX_LOGINS_PER_MINUTE,
+  MAX_PAGES_PER_MINUTE,
+  MAX_TOTAL_LOGINS_PER_MINUTE,
   SESSION_LIFETIME,
 } from '@/constants/dashboard.js';
 import { logger } from '@/logger/index.js';
@@ -76,6 +77,15 @@ const getCookie = (request: IncomingMessage, name: string) =>
     .find((cookie) => cookie.startsWith(`${name}=`))
     ?.slice(name.length + 1);
 
+// The last address is the one that the web server in front of the bot added;
+// visitors can make up the others.
+const getAddress = ({ headers, socket }: IncomingMessage) => {
+  const forwarded = String(headers['x-forwarded-for'] ?? '');
+  const address = forwarded.slice(forwarded.lastIndexOf(',') + 1).trim();
+
+  return address === '' ? String(socket.remoteAddress) : address;
+};
+
 const isSameText = (a: string, b: string) => {
   const [first, second] = [Buffer.from(a), Buffer.from(b)];
 
@@ -125,6 +135,10 @@ const isSection = (text: string | undefined): text is Section =>
   SECTIONS.some((section) => section === text);
 
 class Dashboard {
+  private readonly canAnyoneLogIn = createLimiter(MAX_TOTAL_LOGINS_PER_MINUTE);
+
+  private readonly canLoad = createLimiter(MAX_PAGES_PER_MINUTE);
+
   private readonly canLogIn = createLimiter(MAX_LOGINS_PER_MINUTE);
 
   private readonly inviteUrl: string;
@@ -146,8 +160,10 @@ class Dashboard {
   }
 
   async handle(request: IncomingMessage): Promise<Reply> {
-    const url = new URL(request.url ?? '/', this.options.url);
     const { method } = request;
+    const url = URL.parse(request.url ?? '/', this.options.url);
+
+    if (url === null) return NOT_FOUND();
 
     if (method === 'POST') {
       // Browsers always say where a form was sent from, so that other sites
@@ -167,7 +183,7 @@ class Dashboard {
       case '/callback':
         return this.finishLogin(request, url);
       case '/health':
-        return { body: 'ok', status: this.client.isReady() ? 200 : 503 };
+        return { body: 'ok', status: this.isConnected() ? 200 : 503 };
       case '/login':
         return this.startLogin();
       case '/style.css':
@@ -205,7 +221,9 @@ class Dashboard {
       );
     }
 
-    if (!this.canLogIn()) return TOO_MANY();
+    if (!this.canLogIn(getAddress(request)) || !this.canAnyoneLogIn('')) {
+      return TOO_MANY();
+    }
 
     const visitor = await fetchVisitor(this.login, code);
 
@@ -236,7 +254,7 @@ class Dashboard {
     const session = getSession(sessionId);
 
     if (session === undefined) return redirect('/login');
-    if (!session.canLoad()) return TOO_MANY();
+    if (!this.canLoad(session.id)) return TOO_MANY();
 
     const form = await readForm(request);
 
@@ -267,11 +285,17 @@ class Dashboard {
     };
   }
 
+  // `client.isReady()` stays true when the connection is lost.
+  private isConnected() {
+    return this.client.ws.shards.every(({ status }) => status === Status.Ready);
+  }
+
   private showHome(request: IncomingMessage): Reply {
     const session = getSession(getCookie(request, SESSION_COOKIE));
     const guilds = (session?.guildIds ?? [])
       .map((id) => this.client.guilds.cache.get(id))
-      .filter((guild) => guild !== undefined);
+      .filter((guild) => guild !== undefined)
+      .filter(({ available }) => available);
 
     return {
       body: renderPage({
@@ -300,7 +324,7 @@ class Dashboard {
     const session = getSession(getCookie(request, SESSION_COOKIE));
 
     if (session === undefined) return redirect('/login');
-    if (!session.canLoad()) return TOO_MANY();
+    if (!this.canLoad(session.id)) return TOO_MANY();
 
     const access = await getAccess(this.client, guildId, session.id);
 

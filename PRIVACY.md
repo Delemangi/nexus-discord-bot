@@ -44,7 +44,7 @@ Messages are never used to train AI models.
 
 If you log in on the bot's website, Discord tells the bot your ID, your name, and which servers you are in. The bot keeps your ID, your name, and the IDs of the servers that you can manage in memory, until you log out, for at most a day. It does not store them, and does not keep access to your Discord account.
 
-The website uses two cookies, which are only needed to log in: one while you log in, for at most 10 minutes, and one that keeps you logged in, for at most a day. It does not track you.
+The website uses two cookies, which are only needed to log in: one while you log in, for at most 10 minutes, and one that keeps you logged in, for at most a day. It does not track you. Your IP address is kept in memory for a minute when you log in, to stop abuse.
 
 ## Logs
 

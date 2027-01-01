@@ -19,11 +19,7 @@ import {
 import type { Section } from './forms.js';
 import type { Visitor } from './sessions.js';
 
-import {
-  type Access,
-  type ChannelChoice,
-  getVisibleChannels,
-} from './access.js';
+import { type Access, getVisibleChannels } from './access.js';
 import { type Html, html } from './html.js';
 
 const REPOSITORY = 'https://github.com/Delemangi/nexus-discord-bot';
@@ -133,14 +129,19 @@ export const renderMessage = (title: string, text: string) =>
       >
     </p>`;
 
-// Shows a message of the bot, with the names of the channels in it.
-const renderText = (access: Access, text: string) => {
-  const names = new Map(
+// Also announcement channels, which a chosen text channel can be turned into.
+const getChannelNames = (access: Access) =>
+  new Map(
     getVisibleChannels(access, [
+      ChannelType.GuildAnnouncement,
       ChannelType.GuildText,
       ChannelType.GuildVoice,
     ]).map(({ id, name }) => [id, name]),
   );
+
+// Shows a message of the bot, with the names of the channels in it.
+const renderText = (access: Access, text: string) => {
+  const names = getChannelNames(access);
   const parts: Html[] = [];
   let end = 0;
 
@@ -165,21 +166,26 @@ const renderText = (access: Access, text: string) => {
 };
 
 const renderChannelSelect = (
-  channels: ChannelChoice[],
+  access: Access,
+  type: ChannelType.GuildText | ChannelType.GuildVoice,
   current: null | string | undefined,
 ) => {
-  const isHidden =
+  const channels = getVisibleChannels(access, [type]);
+  const isOther =
     Boolean(current) && channels.every(({ id }) => id !== current);
+  const otherName =
+    getChannelNames(access).get(current ?? '') ??
+    'Current channel (deleted, or you cannot see it)';
 
   return html`<select name="channel">
     <option value="">Off</option>
     ${
-      isHidden &&
+      isOther &&
       html`<option
         value="${current ?? ''}"
         selected
       >
-        Current channel (deleted, or you cannot see it)
+        ${otherName}
       </option>`
     }
     ${channels.map(
@@ -248,7 +254,8 @@ const renderStarboardFields = (access: Access) => {
   return html`<label>
       Post starred messages in
       ${renderChannelSelect(
-        getVisibleChannels(access, [ChannelType.GuildText]),
+        access,
+        ChannelType.GuildText,
         settings?.starboardChannelId,
       )}
     </label>
@@ -316,7 +323,8 @@ export const renderServer = (access: Access, result?: Result) => {
       fields: html`<label>
         Post warnings, timeouts, kicks and bans in
         ${renderChannelSelect(
-          getVisibleChannels(access, [ChannelType.GuildText]),
+          access,
+          ChannelType.GuildText,
           settings?.modlogChannelId,
         )}
         <span class="hint"
@@ -331,7 +339,8 @@ export const renderServer = (access: Access, result?: Result) => {
       fields: html`<label>
         Give people their own voice channel when they join
         ${renderChannelSelect(
-          getVisibleChannels(access, [ChannelType.GuildVoice]),
+          access,
+          ChannelType.GuildVoice,
           settings?.voiceHubChannelId,
         )}
       </label>`,

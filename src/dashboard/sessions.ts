@@ -1,12 +1,10 @@
 import { randomBytes } from 'node:crypto';
 
 import {
-  MAX_PAGES_PER_MINUTE,
   MAX_SESSIONS,
+  MAX_SESSIONS_PER_PERSON,
   SESSION_LIFETIME,
 } from '@/constants/dashboard.js';
-
-import { createLimiter } from './limiter.js';
 
 export type Visitor = {
   // The servers they can manage, as of when they logged in. Only for listing
@@ -16,40 +14,37 @@ export type Visitor = {
   name: string;
 };
 
-type Session = Visitor & {
-  canLoad: () => boolean;
-  expiresAt: number;
-};
+// Kept in memory only, so that nothing about logins is stored. The oldest ones
+// come first.
+const sessions = new Map<string, Visitor>();
 
-// Kept in memory only, so that nothing about logins is stored.
-const sessions = new Map<string, Session>();
+const deleteOldest = (sessionIds: string[], maxCount: number) => {
+  const oldest = sessionIds.slice(0, Math.max(sessionIds.length - maxCount, 0));
 
-export const createSession = (visitor: Visitor) => {
-  for (const [id, { expiresAt }] of sessions) {
-    // The oldest ones come first.
-    if (expiresAt > Date.now() && sessions.size < MAX_SESSIONS) break;
-
+  for (const id of oldest) {
     sessions.delete(id);
   }
+};
 
+export const createSession = (visitor: Visitor) => {
   const sessionId = randomBytes(32).toString('hex');
 
-  sessions.set(sessionId, {
-    ...visitor,
-    canLoad: createLimiter(MAX_PAGES_PER_MINUTE),
-    expiresAt: Date.now() + SESSION_LIFETIME,
-  });
+  sessions.set(sessionId, visitor);
+  setTimeout(() => {
+    sessions.delete(sessionId);
+  }, SESSION_LIFETIME).unref();
+
+  const ownIds = [...sessions]
+    .filter(([, { id }]) => id === visitor.id)
+    .map(([id]) => id);
+
+  deleteOldest(ownIds, MAX_SESSIONS_PER_PERSON);
+  deleteOldest(sessions.keys().toArray(), MAX_SESSIONS);
 
   return sessionId;
 };
 
-export const getSession = (sessionId = '') => {
-  const session = sessions.get(sessionId);
-
-  return session !== undefined && session.expiresAt > Date.now()
-    ? session
-    : undefined;
-};
+export const getSession = (sessionId = '') => sessions.get(sessionId);
 
 export const deleteSession = (sessionId = '') => {
   sessions.delete(sessionId);

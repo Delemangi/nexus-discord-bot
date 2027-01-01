@@ -24,9 +24,14 @@ export const getAccess = async (
   try {
     const member = await guild.members.fetch({ force: true, user: userId });
 
-    return member.permissions.has(PermissionFlagsBits.ManageGuild)
-      ? { guild, member }
-      : undefined;
+    // Like in Discord, where a timeout takes away the permissions of everyone
+    // but administrators.
+    const canManage =
+      member.permissions.has(PermissionFlagsBits.Administrator) ||
+      (member.permissions.has(PermissionFlagsBits.ManageGuild) &&
+        !member.isCommunicationDisabled());
+
+    return canManage ? { guild, member } : undefined;
   } catch (error) {
     if (
       error instanceof DiscordAPIError &&

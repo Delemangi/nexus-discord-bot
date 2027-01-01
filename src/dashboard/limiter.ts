@@ -1,17 +1,19 @@
 const MINUTE = 60_000;
 
-// Returns a function that says whether something may happen once more.
+// Returns a function that says whether something may happen once more this
+// minute, counted for each key, such as a person.
 export const createLimiter = (maxPerMinute: number) => {
-  let startedAt = 0;
-  let count = 0;
+  const counts = new Map<string, number>();
 
-  return () => {
-    if (Date.now() - startedAt >= MINUTE) {
-      startedAt = Date.now();
-      count = 0;
+  return (key: string) => {
+    if (counts.size === 0) {
+      setTimeout(() => {
+        counts.clear();
+      }, MINUTE).unref();
     }
 
-    count += 1;
+    const count = (counts.get(key) ?? 0) + 1;
+    counts.set(key, count);
 
     return count <= maxPerMinute;
   };

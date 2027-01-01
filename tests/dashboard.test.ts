@@ -7,8 +7,10 @@ import {
   DiscordAPIError,
   PermissionsBitField,
   type PermissionsString,
+  Status,
 } from 'discord.js';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { after, beforeEach, mock, test } from 'node:test';
 
@@ -44,6 +46,7 @@ const STRICT_POLICY = /default-src 'none'/u;
 const { fetch: realFetch } = globalThis;
 const bot = { permissions: new PermissionsBitField(['Administrator']) };
 // What people may do in the server, which can change while they are logged in.
+const timedOut = new Set<string>();
 const members = new Map<string, PermissionsString[]>();
 
 const makeChannel = (id: string, name: string, type: ChannelType) => ({
@@ -88,7 +91,11 @@ const guild = {
         );
       }
 
-      return { id: user, permissions: new PermissionsBitField(permissions) };
+      return {
+        id: user,
+        isCommunicationDisabled: () => timedOut.has(user),
+        permissions: new PermissionsBitField(permissions),
+      };
     },
     me: bot,
   },
@@ -97,10 +104,11 @@ const guild = {
 
 for (const channel of channels.values()) channel.guild = guild;
 
+const shards = new Collection([[0, { status: Status.Ready }]]);
 const client = {
   application: { id: '400000000000000001' },
   guilds: { cache: new Collection([[GUILD, guild]]) },
-  isReady: () => true,
+  ws: { shards },
 } as unknown as Client<true>;
 
 /* eslint-disable camelcase -- the names that Discord uses */
@@ -171,10 +179,13 @@ const getCookie = (cookies: string[], name: string) => {
 const logIn = async (userId: string) => {
   const login = await send('/login');
   const state = new URL(login.location).searchParams.get('state') ?? '';
-  const callback = await open(
-    `/callback?code=${userId}&state=${state}`,
-    getCookie(login.cookies, '__Host-login'),
-  );
+  const callback = await send(`/callback?code=${userId}&state=${state}`, {
+    headers: {
+      Cookie: getCookie(login.cookies, '__Host-login'),
+      // Each from another address, as logins are limited.
+      'X-Forwarded-For': `made up, ${randomUUID()}`,
+    },
+  });
 
   assert.equal(callback.status, 303);
 
@@ -190,6 +201,7 @@ beforeEach(() => {
   db.delete(guildConfig).run();
   db.delete(starboardIgnoredChannels).run();
   members.clear();
+  timedOut.clear();
   members.set(MANAGER, ['ManageGuild']);
   members.set(MEMBER, ['ViewChannel']);
 });
@@ -253,6 +265,13 @@ test('refuses people who cannot manage the server', async () => {
   assert.ok(!list.text.includes(path));
   assert.equal(page.status, 404);
   assert.equal(await save(member), 404);
+
+  // Timeouts take away their permissions, but not those of administrators.
+  timedOut.add(MANAGER);
+  assert.equal(await save(manager), 404);
+  members.set(MANAGER, ['Administrator']);
+  assert.equal(await save(manager), 303);
+  db.delete(guildConfig).run();
 
   // Their role is taken away, and then they leave, while logged in.
   members.set(MANAGER, []);
@@ -359,11 +378,57 @@ test('logs out, and refuses large forms', async () => {
   assert.equal(page.location, '/login');
 });
 
-test('limits how many pages someone can load', async () => {
-  const cookie = await logIn(MANAGER);
+test('limits how many pages someone can load, in all their sessions', async () => {
+  const visitor = '200000000000000003';
+  const first = await logIn(visitor);
+  const second = await logIn(visitor);
+  const path = `/servers/${GUILD}`;
   const responses = await Promise.all(
-    Array.from({ length: 61 }, async () => open(`/servers/${GUILD}`, cookie)),
+    Array.from({ length: 31 }, () => [
+      open(path, first),
+      open(path, second),
+    ]).flat(),
+  );
+
+  assert.equal(responses.filter(({ status }) => status === 429).length, 2);
+});
+
+test('limits logins from one address, but not those from others', async () => {
+  const responses = await Promise.all(
+    Array.from({ length: 11 }, async () =>
+      send('/callback?code=1&state=x', {
+        headers: {
+          Cookie: '__Host-login=x',
+          'X-Forwarded-For': `${randomUUID()}, 10.1.1.1`,
+        },
+      }),
+    ),
   );
 
   assert.equal(responses.filter(({ status }) => status === 429).length, 1);
+  assert.notEqual(await logIn(MANAGER), '');
+});
+
+test('keeps only the newest sessions of someone', async () => {
+  const cookies: string[] = [];
+
+  for (let count = 0; count < 6; count += 1) cookies.push(await logIn(MEMBER));
+
+  const oldest = await open('/', cookies.at(0) ?? '');
+  const newest = await open('/', cookies.at(-1) ?? '');
+
+  assert.match(oldest.text, LOG_IN);
+  assert.doesNotMatch(newest.text, LOG_IN);
+});
+
+test('says whether the bot is connected, and survives odd addresses', async () => {
+  const connected = await send('/health');
+  shards.set(0, { status: Status.Reconnecting });
+  const disconnected = await send('/health');
+  shards.set(0, { status: Status.Ready });
+  const odd = await send('//');
+
+  assert.equal(connected.status, 200);
+  assert.equal(disconnected.status, 503);
+  assert.equal(odd.status, 404);
 });
