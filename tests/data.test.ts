@@ -95,7 +95,11 @@ test('deletes the data of a server 30 days after leaving it', async () => {
     departed().map(({ guildId }) => guildId),
     ['left'],
   );
-  assert.equal(db.select().from(schema.reminders).all().length, 2);
+  // If this fails for a new table, add it to `addData`, so that the check below
+  // covers it.
+  for (const guildIds of guildsWithData()) {
+    assert.ok(guildIds.includes('left'));
+  }
 
   // It is not noticed again each time.
   const noticedAt = new Date(Date.now() - 31 * DAY);
