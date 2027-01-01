@@ -48,7 +48,7 @@ Logs are not deleted after a fixed time. In the bot's log files, new ones replac
 
 ## Backups
 
-The database is backed up every day, and backups are deleted after 7 days, or later if the bot is offline or cannot make a new one. Deleted data can stay in them until then. If a backup has to be restored, data that was deleted after it was made comes back, and has to be deleted again.
+The database is backed up every day, and those backups are deleted after 7 days, or later if the bot is offline or cannot make a new one. Hetzner also backs up the whole server every day, and keeps the last 7 of those backups. As they contain the bot's own backups, deleted data can stay in them for up to about 14 days. If a backup has to be restored, data that was deleted after it was made comes back, and has to be deleted again.
 
 ## Who can see it
 

@@ -38,7 +38,7 @@ Everything since the backup is undone: reminders that were sent since then are s
 - `/my-data export` - Get a file with what the bot has stored about you
 - `/my-data delete` - Delete your reminders and timezone, in every server
 
-Warnings, timeouts, kicks, bans, lockdowns, temporary voice channels and starboard posts belong to the server, so `/my-data delete` keeps them. When the bot is removed from a server, all data of that server, including the reminders for its channels, is deleted after 30 days, unless the bot is added back before. Reminders set in a DM, or in a channel that their owner could not write in, are kept, as they are not for a channel of the server. Deleted data stays in the bot's backups for up to 7 more days.
+Warnings, timeouts, kicks, bans, lockdowns, temporary voice channels and starboard posts belong to the server, so `/my-data delete` keeps them. When the bot is removed from a server, all data of that server, including the reminders for its channels, is deleted after 30 days, unless the bot is added back before. Reminders set in a DM, or in a channel that their owner could not write in, are kept, as they are not for a channel of the server. Deleted data stays in the bot's backups for up to 7 more days, and in backups of the whole server for as long as those are kept after that.
 
 ### Reminders
 

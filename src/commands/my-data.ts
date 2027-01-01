@@ -8,7 +8,7 @@ import {
   MessageFlags,
 } from 'discord.js';
 
-import { BACKUP_RETENTION_DAYS } from '@/constants/backup.js';
+import { DELETED_DATA_DAYS } from '@/constants/backup.js';
 import { DELETE_DATA_CUSTOM_ID } from '@/constants/data.js';
 import { exportUserData } from '@/services/userData.js';
 
@@ -35,7 +35,7 @@ export class MyDataCommand extends Subcommand {
             .setStyle(ButtonStyle.Danger),
         ),
       ],
-      content: `🗑️ This deletes all your reminders, in every server, and your timezone. It cannot be undone. Backups of the bot keep them for up to ${BACKUP_RETENTION_DAYS} more days.\n\nWarnings, timeouts, kicks, bans, lockdowns, temporary voice channels and starboard posts belong to the server they are from, so they stay. A starboard post is removed when you delete the original message.`,
+      content: `🗑️ This deletes all your reminders, in every server, and your timezone. It cannot be undone. Backups of the bot keep them for up to ${DELETED_DATA_DAYS} more days.\n\nWarnings, timeouts, kicks, bans, lockdowns, temporary voice channels and starboard posts belong to the server they are from, so they stay. A starboard post is removed when you delete the original message.`,
       flags: [MessageFlags.Ephemeral],
     });
   }
