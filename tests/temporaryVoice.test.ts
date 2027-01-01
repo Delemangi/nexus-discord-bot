@@ -24,7 +24,10 @@ import { requireTestDatabase } from './helpers.js';
 requireTestDatabase();
 
 // A server whose voice channels and the people in them change like in Discord.
-const makeGuild = (hubDenies: PermissionsString[] = ['ViewChannel']) => {
+const makeGuild = ({
+  allow = ['Connect'],
+  deny = ['ViewChannel'],
+}: { allow?: PermissionsString[]; deny?: PermissionsString[] } = {}) => {
   const channels = new Map<string, object>();
   const people = new Map<string, { channelId: string }>();
   const created: Array<{ name: string; permissionOverwrites: object[] }> = [];
@@ -32,8 +35,15 @@ const makeGuild = (hubDenies: PermissionsString[] = ['ViewChannel']) => {
   const options: {
     canMove: boolean;
     deleteError?: Error;
+    memberPermissions: PermissionsString[];
+    onClone: () => Promise<void> | void;
     onMoved: (id: string, channelId: string) => void;
-  } = { canMove: true, onMoved: () => undefined };
+  } = {
+    canMove: true,
+    memberPermissions: ['Connect', 'ViewChannel'],
+    onClone: () => undefined,
+    onMoved: () => undefined,
+  };
 
   const guild = {
     available: true,
@@ -75,10 +85,15 @@ const makeGuild = (hubDenies: PermissionsString[] = ['ViewChannel']) => {
   };
   const hub = {
     clone: async (values: (typeof created)[number]) => {
-      await sleep(0);
+      await options.onClone();
       created.push(values);
       const id = `new${created.length}`;
-      channels.set(id, { id, type: ChannelType.GuildVoice });
+      channels.set(id, {
+        id,
+        permissionsFor: () =>
+          new PermissionsBitField(options.memberPermissions),
+        type: ChannelType.GuildVoice,
+      });
 
       return { id };
     },
@@ -88,8 +103,8 @@ const makeGuild = (hubDenies: PermissionsString[] = ['ViewChannel']) => {
     permissionOverwrites: {
       cache: [
         {
-          allow: new PermissionsBitField(['ManageRoles', 'Speak']),
-          deny: new PermissionsBitField(hubDenies),
+          allow: new PermissionsBitField(allow),
+          deny: new PermissionsBitField(deny),
           id: 'g',
           type: OverwriteType.Role,
         },
@@ -114,6 +129,7 @@ const makeGuild = (hubDenies: PermissionsString[] = ['ViewChannel']) => {
         channel: channelId === null ? null : channels.get(channelId),
         channelId,
         guild,
+        id,
         member: { displayName: id, guild, id, user: { bot: id === 'bot' } },
       },
     ]);
@@ -175,13 +191,18 @@ test('gives someone their own channel until everyone has left', async () => {
   assert.deepEqual(tracked(), []);
 });
 
-test('copies the permissions it may set, and lets the owner manage it', async () => {
+test('copies the permissions, and lets the owner manage it', async () => {
   const { created, move } = makeGuild();
 
   await move('ana', 'hub');
 
   assert.deepEqual(created[0]?.permissionOverwrites, [
-    { allow: [], deny: ['ViewChannel'], id: 'g', type: OverwriteType.Role },
+    {
+      allow: ['Connect'],
+      deny: ['ViewChannel'],
+      id: 'g',
+      type: OverwriteType.Role,
+    },
     {
       allow: ['ManageChannels'],
       deny: [],
@@ -215,14 +236,18 @@ test('ignores bots and other channels', async () => {
 });
 
 test('deletes the channel when its owner leaves before being moved', async () => {
-  const { channels, move, options } = makeGuild();
+  const { channels, created, move, options, people } = makeGuild();
   options.canMove = false;
 
   await move('ana', 'hub');
   assert.ok(!channels.has('new1'));
 
   options.canMove = true;
-  await Promise.all([move('ben', 'hub'), move('ben', null)]);
+  options.onClone = () => {
+    people.delete('ben');
+  };
+  await move('ben', 'hub');
+  assert.equal(created.length, 2);
   assert.ok(!channels.has('new2'));
   assert.deepEqual(tracked(), []);
 });
@@ -285,12 +310,72 @@ test('keeps a channel whose owner is on their way back', async () => {
   assert.ok(!channels.has('new1'));
 });
 
-test('makes no channel that would allow more than the hub', async () => {
-  const { created, move } = makeGuild(['ViewChannel', 'Speak']);
+test('keeps a channel that others visit before its owner is back', async () => {
+  const { channels, move, options } = makeGuild();
 
   await move('ana', 'hub');
+  // The bot does not hear yet that Ana was moved.
+  options.onMoved = () => undefined;
+  await move('ana', 'hub');
+  await move('ben', 'new1');
+  await move('ben', null);
+  assert.ok(channels.has('new1'));
 
-  assert.equal(created.length, 0);
+  await move('ana', 'new1');
+  await move('ana', null);
+  assert.ok(!channels.has('new1'));
+});
+
+test('makes no channel that would differ from the hub', async () => {
+  // The bot is no admin, so it cannot set Manage Permissions.
+  for (const permissions of [
+    { deny: ['Speak'] },
+    { allow: ['Speak'] },
+    { deny: ['ManageRoles'] },
+  ] satisfies Array<Parameters<typeof makeGuild>[0]>) {
+    const { created, move } = makeGuild(permissions);
+
+    await move('ana', 'hub');
+
+    assert.equal(created.length, 0);
+  }
+});
+
+test('does not move an owner into a channel they are locked out of', async () => {
+  const { created, move, options, people } = makeGuild();
+
+  await move('ana', 'hub');
+  await move('ben', 'new1');
+  options.memberPermissions = ['ViewChannel'];
+  await move('ana', 'hub');
+
+  assert.equal(people.get('ana')?.channelId, 'hub');
+  assert.equal(created.length, 1);
+});
+
+test('deletes a channel that could not be saved', async () => {
+  const { channels, created, move } = makeGuild();
+  // Saving fails, as this ID is taken.
+  track('new1');
+
+  await move('ben', 'hub');
+
+  assert.equal(created.length, 1);
+  assert.ok(!channels.has('new1'));
+});
+
+test('saves a channel that is being made before shutting down', async () => {
+  const { client, move, options } = makeGuild();
+  const stop = startTemporaryVoiceCleanup(client);
+  options.onClone = async () => {
+    await sleep(20);
+  };
+
+  const join = move('ana', 'hub');
+  await stop();
+
+  assert.deepEqual(tracked(), ['new1']);
+  await join;
 });
 
 test('makes no channels during a lockdown', async () => {

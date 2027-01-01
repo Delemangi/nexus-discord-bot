@@ -43,7 +43,7 @@ export class TemporaryVoiceListener extends Listener {
 
     const { channel, guild } = newState;
 
-    if (channel !== null) handleVoiceArrival(channel.id);
+    if (channel !== null) handleVoiceArrival(channel.id, newState.id);
 
     // Before looking at the channel they left: if it is their own, they are
     // moved back to it.

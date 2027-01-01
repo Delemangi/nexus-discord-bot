@@ -6,7 +6,6 @@ import {
   type OverwriteData,
   OverwriteType,
   PermissionFlagsBits,
-  type PermissionsBitField,
   type PermissionsString,
   RESTJSONErrorCodes,
   type VoiceChannel,
@@ -35,9 +34,13 @@ import { truncateText } from '@/utils/messages.js';
 
 const withMemberLock = createLock();
 
-// Until when to wait for owners that were just moved to their channel, by
-// channel ID. The bot hears that they are in it a little after moving them.
-const arrivals = new Map<string, number>();
+// Owners that were just moved to their channel, and until when to wait for them,
+// by channel ID. The bot hears that they are in it a little after moving them.
+const arrivals = new Map<string, { ownerId: string; until: number }>();
+
+// Joins that are being handled, which a shutdown waits for. Otherwise a channel
+// could be made without being saved.
+const joins = new Set<Promise<void>>();
 
 // The channel that people join to get their own, if the server has one.
 export const getVoiceHubId = (guildId: string) =>
@@ -92,16 +95,16 @@ const deleteIfEmpty = async (
   { channelId, ownerId }: TemporaryVoiceChannel,
 ) => {
   await withMemberLock(`${guild.id}:${ownerId}`, async () => {
-    if ((arrivals.get(channelId) ?? 0) > Date.now()) return;
+    if ((arrivals.get(channelId)?.until ?? 0) > Date.now()) return;
 
     if (isEmpty(guild, channelId)) await deleteChannel(guild, channelId);
   });
 };
 
-// Called when someone enters a voice channel, so that it can be deleted as
-// soon as they leave it again.
-export const handleVoiceArrival = (channelId: string) => {
-  arrivals.delete(channelId);
+// Called when someone enters a voice channel. Once its owner is there, it can be
+// deleted as soon as everyone has left.
+export const handleVoiceArrival = (channelId: string, memberId: string) => {
+  if (arrivals.get(channelId)?.ownerId === memberId) arrivals.delete(channelId);
 };
 
 // Called when someone leaves a voice channel.
@@ -118,17 +121,18 @@ const canSet = (bot: GuildMember, name: PermissionsString) =>
   (name !== 'ManageRoles' ||
     bot.permissions.has(PermissionFlagsBits.Administrator));
 
-// What the bot needs to make channels like the hub. That includes everything
-// the hub denies someone, as they could do it in the new channel otherwise.
+// What the bot needs to make channels like the hub. That includes everything the
+// hub allows or denies someone, as the new channel would differ otherwise.
 export const getMissingVoicePermissions = (hub: VoiceChannel) => {
   const { me } = hub.guild.members;
 
   if (me === null) return [];
 
-  const denied = hub.permissionOverwrites.cache
-    .map(({ deny }) => deny.toArray())
+  const unsettable = hub.permissionOverwrites.cache
+    .map(({ allow, deny }) => [...allow, ...deny])
     .flat()
-    .filter((name) => name !== 'ManageRoles' && !canSet(me, name));
+    .filter((name) => !canSet(me, name))
+    .map((name) => (name === 'ManageRoles' ? 'Administrator' : name));
 
   return [
     ...new Set([
@@ -137,7 +141,7 @@ export const getMissingVoicePermissions = (hub: VoiceChannel) => {
       // New channels are made in the same category.
       ...(hub.parent?.permissionsFor(me).missing(TEMPORARY_VOICE_PERMISSIONS) ??
         []),
-      ...denied,
+      ...unsettable,
     ]),
   ];
 };
@@ -148,17 +152,11 @@ export const getMissingVoicePermissions = (hub: VoiceChannel) => {
 const buildOverwrites = (
   hub: VoiceChannel,
   ownerId: string,
-  bot: GuildMember,
 ): OverwriteData[] => {
-  const keepSettable = (permissions: Readonly<PermissionsBitField>) => {
-    const names = permissions.toArray();
-
-    return names.filter((name) => canSet(bot, name));
-  };
   const overwrites = hub.permissionOverwrites.cache.map(
     ({ allow, deny, id, type }) => ({
-      allow: keepSettable(allow),
-      deny: keepSettable(deny),
+      allow: allow.toArray(),
+      deny: deny.toArray(),
       id,
       type,
     }),
@@ -193,11 +191,7 @@ const findOwnChannel = (guild: Guild, ownerId: string) => {
   return own?.channelId;
 };
 
-const createChannel = async (
-  hub: VoiceChannel,
-  member: GuildMember,
-  bot: GuildMember,
-) => {
+const createChannel = async (hub: VoiceChannel, member: GuildMember) => {
   const { guild } = hub;
   const missing = getMissingVoicePermissions(hub);
 
@@ -210,13 +204,19 @@ const createChannel = async (
       `${member.displayName}'s channel`,
       MAX_CHANNEL_NAME_LENGTH,
     ),
-    permissionOverwrites: buildOverwrites(hub, member.id, bot),
+    permissionOverwrites: buildOverwrites(hub, member.id),
     reason: TEMPORARY_VOICE_REASON,
   });
 
-  db.insert(temporaryVoiceChannels)
-    .values({ channelId: channel.id, guildId: guild.id, ownerId: member.id })
-    .run();
+  try {
+    db.insert(temporaryVoiceChannels)
+      .values({ channelId: channel.id, guildId: guild.id, ownerId: member.id })
+      .run();
+  } catch (error) {
+    // Nothing would delete it later.
+    await deleteChannel(guild, channel.id);
+    throw error;
+  }
 
   return channel.id;
 };
@@ -228,14 +228,20 @@ const isLockedDown = (guildId: string) =>
     .where(eq(lockdownSessions.guildId, guildId))
     .get() !== undefined;
 
+const canEnter = (member: GuildMember, channelId: string) =>
+  member.guild.channels.cache
+    .get(channelId)
+    ?.permissionsFor(member)
+    .has([PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect]) ===
+  true;
+
 const moveToOwnChannel = async (hub: VoiceChannel, member: GuildMember) => {
   const { guild } = hub;
-  const { me } = guild.members;
   const isInHub = () =>
     guild.voiceStates.cache.get(member.id)?.channelId === hub.id;
 
   // They may have left while an earlier visit was being handled.
-  if (me === null || !isInHub()) return;
+  if (!isInHub()) return;
 
   const ownChannelId = findOwnChannel(guild, member.id);
 
@@ -243,10 +249,16 @@ const moveToOwnChannel = async (hub: VoiceChannel, member: GuildMember) => {
   // would keep them afterwards.
   if (ownChannelId === undefined && isLockedDown(guild.id)) return;
 
-  const channelId = ownChannelId ?? (await createChannel(hub, member, me));
+  // For example, a moderator locked them out of their channel.
+  if (ownChannelId !== undefined && !canEnter(member, ownChannelId)) return;
+
+  const channelId = ownChannelId ?? (await createChannel(hub, member));
 
   if (isInHub()) {
-    arrivals.set(channelId, Date.now() + TEMPORARY_VOICE_ARRIVAL_TIMEOUT);
+    arrivals.set(channelId, {
+      ownerId: member.id,
+      until: Date.now() + TEMPORARY_VOICE_ARRIVAL_TIMEOUT,
+    });
 
     try {
       await guild.members.edit(member.id, {
@@ -267,9 +279,16 @@ const moveToOwnChannel = async (hub: VoiceChannel, member: GuildMember) => {
 
 // Gives someone who joined the hub their own channel, and moves them there.
 export const handleHubJoin = async (hub: VoiceChannel, member: GuildMember) => {
-  await withMemberLock(`${hub.guild.id}:${member.id}`, async () =>
+  const join = withMemberLock(`${hub.guild.id}:${member.id}`, async () =>
     moveToOwnChannel(hub, member),
   );
+  joins.add(join);
+
+  try {
+    await join;
+  } finally {
+    joins.delete(join);
+  }
 };
 
 // Deletes channels that were left while the bot was offline, or that could not
@@ -295,9 +314,14 @@ const cleanUp = async (client: Client) => {
   }
 };
 
-export const startTemporaryVoiceCleanup = (client: Client) =>
-  startLoop(
+export const startTemporaryVoiceCleanup = (client: Client) => {
+  const stop = startLoop(
     async () => cleanUp(client),
     TEMPORARY_VOICE_CHECK_INTERVAL,
     'Failed to clean up temporary voice channels:',
   );
+
+  return async () => {
+    await Promise.allSettled([stop(), ...joins]);
+  };
+};
