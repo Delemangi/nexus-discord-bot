@@ -1,9 +1,13 @@
 import type { UserError } from '@sapphire/framework';
 
-import { type ChatInputCommandInteraction, MessageFlags } from 'discord.js';
+import {
+  type ChatInputCommandInteraction,
+  type ContextMenuCommandInteraction,
+  MessageFlags,
+} from 'discord.js';
 
 export const replyWithPreconditionError = async (
-  interaction: ChatInputCommandInteraction,
+  interaction: ChatInputCommandInteraction | ContextMenuCommandInteraction,
   error: UserError,
 ) => {
   if (Reflect.get(new Object(error.context), 'silent') === true) {

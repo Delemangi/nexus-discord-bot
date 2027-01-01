@@ -42,6 +42,13 @@ Reminders are sent in the channel they were set in, or in a DM if their owner ca
 
 Timeouts, kicks and bans are recorded no matter who or what made them, including Discord's own menus, AutoMod and other bots, except timeouts people gave themselves with `/timeout`. This needs the View Audit Log permission, and only covers what happens while the bot is running.
 
+### Role menus
+
+- `/role-menu` - Post a message with buttons that members click to give themselves a role, or remove it again (requires Manage Roles)
+- **Edit role menu** (right-click a role menu, then Apps) - Change its text or roles, or refresh renamed roles; delete the message to remove the menu
+
+A menu can allow one role at a time, such as for colors. Roles with moderator or admin permissions, and roles above the bot or the person making the menu, cannot be offered. The bot needs the Manage Roles permission, and a role above those it gives out.
+
 ### Configuration (Admin)
 
 - `/config modlog channel channel:#channel` - Post warnings, timeouts, kicks and bans in a channel

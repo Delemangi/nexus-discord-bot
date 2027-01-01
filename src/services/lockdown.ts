@@ -15,6 +15,7 @@ import {
   lockdownSessions,
 } from '@/db/schema.js';
 import { logger } from '@/logger/index.js';
+import { createLock } from '@/utils/lock.js';
 import { buildRestoredOverwrites, lockdownReason } from '@/utils/lockdown.js';
 import { startLoop } from '@/utils/loop.js';
 import { createPool, type Pool } from '@/utils/pool.js';
@@ -30,32 +31,10 @@ export type EndLockdownResult =
 // Servers whose lockdown is being ended.
 const endingGuildIds = new Set<string>();
 
-// The last lockdown change of each server that has one in progress.
-const changes = new Map<string, Promise<unknown>>();
-
 // Runs changes to the lockdown of a server one after another. Overlapping ones
 // could change channels after their saved permissions were removed, leaving
 // them locked for good.
-export const withLockdownLock = async <T>(
-  guildId: string,
-  change: () => Promise<T>,
-): Promise<T> => {
-  const previous = changes.get(guildId);
-  const current = (async () => {
-    // A failure of the previous change is reported by whoever started it.
-    await Promise.allSettled([previous]);
-
-    return change();
-  })();
-
-  changes.set(guildId, current);
-
-  try {
-    return await current;
-  } finally {
-    if (changes.get(guildId) === current) changes.delete(guildId);
-  }
-};
+export const withLockdownLock = createLock();
 
 const restoreChannels = async (
   guild: Guild,
