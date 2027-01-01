@@ -11,6 +11,7 @@ import { Events, GatewayIntentBits, Partials } from 'discord.js';
 import { closeDatabase } from '@/db/index.js';
 import { logger } from '@/logger/index.js';
 import { SapphireLogger } from '@/logger/sapphire.js';
+import { startGuildDataCleanup } from '@/services/guildData.js';
 import { startLockdownScheduler } from '@/services/lockdown.js';
 import { startReminderScheduler } from '@/services/reminderScheduler.js';
 import { startTemporaryVoiceCleanup } from '@/services/temporaryVoice.js';
@@ -59,6 +60,7 @@ client.once(Events.ClientReady, (readyClient) => {
     startReminderScheduler(client),
     startLockdownScheduler(readyClient),
     startTemporaryVoiceCleanup(readyClient),
+    startGuildDataCleanup(readyClient),
   );
 });
 

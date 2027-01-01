@@ -18,6 +18,13 @@ The database is created in `data/` and migrated automatically on startup.
 - `/ping` - Replies with Pong!
 - `/statistics` - View server statistics (members, boosts, channels, roles, emojis, etc.)
 
+### Your data
+
+- `/my-data export` - Get a file with what the bot has stored about you
+- `/my-data delete` - Delete your reminders and timezone, in every server
+
+Warnings, timeouts, kicks, bans and starboard posts belong to the server, so `/my-data delete` keeps them. When the bot is removed from a server, all data of that server, including reminders set in it, is deleted after 30 days, unless the bot is added back before.
+
 ### Reminders
 
 - `/reminder create message:"..." when:"in 2 hours" [repeat]` - Create a reminder, optionally repeating every day, weekday, week or month; delivered reminders can be snoozed (at most 50 reminders per user)

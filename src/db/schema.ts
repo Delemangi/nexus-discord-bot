@@ -210,6 +210,14 @@ export const temporaryVoiceChannels = sqliteTable(
 
 export type TemporaryVoiceChannel = typeof temporaryVoiceChannels.$inferSelect;
 
+// Servers that the bot is no longer in, whose data is deleted after a while.
+export const departedGuilds = sqliteTable('departed_guilds', {
+  guildId: text('guild_id').primaryKey(),
+  noticedAt: integer('noticed_at', { mode: 'timestamp' })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
 // Channels (and their threads) whose messages never go on the starboard.
 export const starboardIgnoredChannels = sqliteTable(
   'starboard_ignored_channels',
