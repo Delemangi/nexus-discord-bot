@@ -11,6 +11,21 @@ A Discord bot built with [Sapphire Framework](https://www.sapphirejs.dev/).
 
 The database is created in `data/` and migrated automatically on startup.
 
+### Backups
+
+The database is backed up to `data/backups/` every day, and before an update changes its structure. If that fails, for example because the disk is full, it is logged and the bot updates anyway. Backups are deleted after 7 days, except for the newest one. They are on the same disk as the database, so copy the folder somewhere else too if you want to survive losing that disk.
+
+To restore one:
+
+1. Stop the bot
+2. Move `data/nexus.db`, and `data/nexus.db-journal` if there is one, somewhere else
+3. Copy the backup to `data/nexus.db`
+4. Start the bot
+
+If you restore a backup because an update went wrong, first set the image in `compose.prod.yaml` to the version from before that update, such as `ghcr.io/delemangi/nexus-discord-bot:sha-b71120a` for commit `b71120a`. Otherwise the same update is made again when the bot starts.
+
+Everything since the backup is undone: reminders that were sent since then are sent again, and data that people deleted with `/my-data delete` is back.
+
 ## Commands
 
 ### General
@@ -23,7 +38,7 @@ The database is created in `data/` and migrated automatically on startup.
 - `/my-data export` - Get a file with what the bot has stored about you
 - `/my-data delete` - Delete your reminders and timezone, in every server
 
-Warnings, timeouts, kicks, bans, lockdowns, temporary voice channels and starboard posts belong to the server, so `/my-data delete` keeps them. When the bot is removed from a server, all data of that server, including the reminders for its channels, is deleted after 30 days, unless the bot is added back before. Reminders set in a DM, or in a channel that their owner could not write in, are kept, as they are not for a channel of the server.
+Warnings, timeouts, kicks, bans, lockdowns, temporary voice channels and starboard posts belong to the server, so `/my-data delete` keeps them. When the bot is removed from a server, all data of that server, including the reminders for its channels, is deleted after 30 days, unless the bot is added back before. Reminders set in a DM, or in a channel that their owner could not write in, are kept, as they are not for a channel of the server. Deleted data stays in the bot's backups for up to 7 more days.
 
 ### Reminders
 
