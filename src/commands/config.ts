@@ -9,6 +9,7 @@ import {
   type SlashCommandIntegerOption,
 } from 'discord.js';
 
+import { buildOpenButton } from '@/components/ticket.js';
 import { MAX_MESSAGE_LENGTH } from '@/constants/discord.js';
 import { STAR_EMOJI } from '@/constants/starboard.js';
 import {
@@ -26,10 +27,14 @@ import {
 import {
   describeModlog,
   describeStarboard,
+  describeTickets,
   describeVoiceHub,
   getAuditLogNote,
   getMissingModlogPermissions,
   getMissingStarboardPermissions,
+  getMissingTicketPermissions,
+  getTicketRoleNote,
+  getTranscriptProblem,
 } from '@/services/serverStatus.js';
 import { truncateText } from '@/utils/messages.js';
 
@@ -99,6 +104,19 @@ export class ConfigCommand extends Subcommand {
             { chatInputRun: 'chatInputVoiceStatus', name: 'status' },
           ],
           name: 'temporary-voice',
+          type: 'group',
+        },
+        {
+          entries: [
+            { chatInputRun: 'chatInputTicketsChannel', name: 'channel' },
+            {
+              chatInputRun: 'chatInputTicketsTranscripts',
+              name: 'transcripts',
+            },
+            { chatInputRun: 'chatInputTicketsDisable', name: 'disable' },
+            { chatInputRun: 'chatInputTicketsStatus', name: 'status' },
+          ],
+          name: 'tickets',
           type: 'group',
         },
       ],
@@ -309,6 +327,110 @@ export class ConfigCommand extends Subcommand {
     });
   }
 
+  async chatInputTicketsChannel(
+    interaction: Subcommand.ChatInputCommandInteraction,
+  ) {
+    if (!interaction.inCachedGuild()) return;
+
+    const { guild, options } = interaction;
+    const channel = options.getChannel('channel', true, [
+      ChannelType.GuildText,
+    ]);
+    const role = options.getRole('role', true);
+    const missing = getMissingTicketPermissions(guild, channel.id);
+    let problem: string | undefined;
+
+    if (role.id === guild.roles.everyone.id) {
+      problem =
+        '❌ Choose the role of your staff, as it can read every ticket.';
+    } else if (missing.length > 0) {
+      problem = `❌ I need these permissions in <#${channel.id}>: ${missing.join(', ')}.`;
+    }
+
+    if (problem !== undefined) {
+      await interaction.reply({
+        content: problem,
+        flags: [MessageFlags.Ephemeral],
+      });
+      return;
+    }
+
+    // First, so that nothing is saved if it fails.
+    await channel.send({
+      components: [buildOpenButton()],
+      content:
+        '🎫 **Need help?**\nOpen a ticket to talk to the staff in private.',
+    });
+    saveSettings(guild.id, {
+      ticketChannelId: channel.id,
+      ticketRoleId: role.id,
+    });
+
+    await interaction.reply({
+      allowedMentions: { parse: [] },
+      content: `✅ People can open tickets with the button in <#${channel.id}>, and <@&${role.id}> answers them. The role has to be able to see that channel. If you set this up before, delete the old message with the button.${getTicketRoleNote(guild, channel.id, role.id)}`,
+      flags: [MessageFlags.Ephemeral],
+    });
+  }
+
+  async chatInputTicketsDisable(
+    interaction: Subcommand.ChatInputCommandInteraction,
+  ) {
+    const { guildId } = interaction;
+    if (!guildId) return;
+
+    saveSettings(guildId, { ticketChannelId: null });
+
+    await interaction.reply({
+      content:
+        '✅ People can no longer open tickets. Open ones can still be used and closed. You can delete the message with the button.',
+      flags: [MessageFlags.Ephemeral],
+    });
+  }
+
+  async chatInputTicketsStatus(
+    interaction: Subcommand.ChatInputCommandInteraction,
+  ) {
+    const { guild } = interaction;
+    if (!guild) return;
+
+    const roleId = getSettings(guild.id)?.ticketRoleId;
+    const role = roleId ? `\n👥 Answered by <@&${roleId}>` : '';
+
+    await interaction.reply({
+      allowedMentions: { parse: [] },
+      content: `📋 **Tickets**\n\n${describeTickets(guild)}${role}`,
+      flags: [MessageFlags.Ephemeral],
+    });
+  }
+
+  async chatInputTicketsTranscripts(
+    interaction: Subcommand.ChatInputCommandInteraction,
+  ) {
+    const channel = interaction.options.getChannel('channel');
+    const { guild } = interaction;
+    if (!guild) return;
+
+    const problem =
+      channel === null ? undefined : getTranscriptProblem(guild, channel.id);
+
+    if (problem === undefined) {
+      saveSettings(guild.id, {
+        ticketTranscriptChannelId: channel?.id ?? null,
+      });
+    }
+
+    const success =
+      channel === null
+        ? '✅ Conversations of closed tickets are no longer posted. They stay in their threads.'
+        : `✅ Conversations of closed tickets will be posted in <#${channel.id}>. Everyone who can see it can read them.`;
+
+    await interaction.reply({
+      content: problem ?? success,
+      flags: [MessageFlags.Ephemeral],
+    });
+  }
+
   async chatInputVoiceChannel(
     interaction: Subcommand.ChatInputCommandInteraction,
   ) {
@@ -424,6 +546,54 @@ export class ConfigCommand extends Subcommand {
               subcommand
                 .setName('status')
                 .setDescription('View whether people can get voice channels'),
+            ),
+        )
+        .addSubcommandGroup((group) =>
+          group
+            .setName('tickets')
+            .setDescription('Configure private conversations with the staff')
+            .addSubcommand((subcommand) =>
+              subcommand
+                .setName('channel')
+                .setDescription(
+                  'Post a button in a channel that people open tickets with',
+                )
+                .addChannelOption((option) =>
+                  option
+                    .setName('channel')
+                    .setDescription('The channel for the button')
+                    .addChannelTypes(ChannelType.GuildText)
+                    .setRequired(true),
+                )
+                .addRoleOption((option) =>
+                  option
+                    .setName('role')
+                    .setDescription('The role that answers tickets')
+                    .setRequired(true),
+                ),
+            )
+            .addSubcommand((subcommand) =>
+              subcommand
+                .setName('transcripts')
+                .setDescription('Post conversations of closed tickets')
+                .addChannelOption((option) =>
+                  option
+                    .setName('channel')
+                    .setDescription(
+                      'A channel that only staff can see (leave empty to stop)',
+                    )
+                    .addChannelTypes(ChannelType.GuildText),
+                ),
+            )
+            .addSubcommand((subcommand) =>
+              subcommand
+                .setName('disable')
+                .setDescription('Stop people from opening tickets'),
+            )
+            .addSubcommand((subcommand) =>
+              subcommand
+                .setName('status')
+                .setDescription('View whether people can open tickets'),
             ),
         )
         .addSubcommandGroup((group) =>

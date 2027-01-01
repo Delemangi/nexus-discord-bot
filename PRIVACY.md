@@ -17,6 +17,7 @@ People, servers, channels and messages are stored as their Discord IDs, which ar
 | Warnings, and timeouts, kicks and bans, also when they are undone: who, by whom, when, and the reason | A moderator warns someone, or a server lets the bot see its audit log | Until the server's data is deleted. Moderators can delete warnings |
 | Starboard posts: the message, its author, the number of stars, and the post | A message gets enough stars | Until the bot sees that the message was deleted, or the server's data is deleted |
 | Temporary voice channels: the channel and its owner | You join the channel that makes them | Until the channel is deleted |
+| Open tickets: who opened them, when, and their thread, but not what is said in them | You open one | Until the ticket is closed, the bot sees that its thread was deleted, or the server's data is deleted |
 | Lockdowns: who started them, the reason, and the permissions to restore, including those of single members | An administrator starts one | Until the lockdown ends |
 | Server settings | An administrator changes them | Until the server's data is deleted |
 
@@ -26,16 +27,17 @@ When the bot is removed from a server, the data of that server is deleted after 
 
 Under the GDPR, there has to be a legal basis for using personal data:
 
-- **To provide what you asked for**, under the [terms of service](TERMS.md): your reminders, timezone and temporary voice channels, and logging in on the website.
-- **Legitimate interests:** servers need to moderate, to lock their channels, and to show popular messages, and the bot has to be kept working and safe from abuse. This covers moderation records, lockdowns, the starboard, server settings, logs and backups.
+- **To provide what you asked for**, under the [terms of service](TERMS.md): your reminders, timezone, temporary voice channels and tickets, and logging in on the website.
+- **Legitimate interests:** servers need to moderate, to lock their channels, and to show popular messages, and the bot has to be kept working and safe from abuse. This covers moderation records, lockdowns, the starboard, copies of tickets, server settings, logs and backups.
 
 No decisions about you are made automatically from this data.
 
 ## Messages
 
-The bot receives the messages of the channels it can see. It keeps recent ones in memory for about an hour, and does not store their text. It uses them for two things:
+The bot receives the messages of the channels it can see. It keeps recent ones in memory for about an hour, and does not store their text. It uses them for three things:
 
 - **Starboard:** a message with enough stars is copied, with its files, to the server's starboard channel on Discord. The bot updates the copy when the message is edited, and removes it when the message is deleted. It cannot always do so, for example while it is offline, or when the whole channel is deleted. Moderators can delete copies that stay behind.
+- **Tickets:** when a ticket is closed, the bot can copy its conversation, as a text file with everyone's names and IDs, to a channel of the server on Discord. Servers choose whether to do that, and where. It cannot be a channel that everyone in the server can see. The bot does not keep the file. It stays on Discord until someone deletes it there, and so does the ticket's thread.
 - **`/purge`:** recent messages are searched for the ones a moderator wants to delete.
 
 Messages are never used to train AI models.
@@ -61,6 +63,7 @@ The database is backed up every day, and those backups are deleted after 7 days,
 - **Administrators of a server** can see, and delete, the reminders that you set in its channels, including their text.
 - **Moderators of a server** can see its warnings, timeouts, kicks and bans, with the reasons.
 - **Anyone who can see the channel** can see what the bot posts in it: reminders, the starboard, and the moderation log. Servers can choose a channel for that log, where warnings, timeouts, kicks and bans are posted with their reasons. Those posts stay when a warning is deleted.
+- **The staff of a server** can read its tickets, which are private threads: the role that the server chose, and everyone who can manage threads. Anyone who can see the channel for conversations of closed tickets can read those.
 - **Anyone who can see the server's audit log** on Discord can see the reason of a lockdown.
 - **Discord**, which everything the bot sends and receives goes through. See [Discord's privacy policy](https://discord.com/privacy).
 - **Hetzner**, the company whose servers the bot runs on, in Germany. See [Hetzner's privacy policy](https://www.hetzner.com/legal/privacy-policy/).

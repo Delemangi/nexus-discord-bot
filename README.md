@@ -48,7 +48,7 @@ It only works at that exact address. `/health` answers 200 while the bot is conn
 - `/my-data export` - Get a file with what the bot has stored about you
 - `/my-data delete` - Delete your reminders and timezone, in every server
 
-Warnings, timeouts, kicks, bans, lockdowns, temporary voice channels and starboard posts belong to the server, so `/my-data delete` keeps them. When the bot is removed from a server, all data of that server, including the reminders for its channels, is deleted after 30 days, unless the bot is added back before. Reminders set in a DM, or in a channel that their owner could not write in, are kept, as they are not for a channel of the server. Deleted data stays in the bot's backups for up to 7 more days, and in backups of the whole server for as long as those are kept after that.
+Warnings, timeouts, kicks, bans, lockdowns, temporary voice channels, tickets and starboard posts belong to the server, so `/my-data delete` keeps them. When the bot is removed from a server, all data of that server, including the reminders for its channels, is deleted after 30 days, unless the bot is added back before. Reminders set in a DM, or in a channel that their owner could not write in, are kept, as they are not for a channel of the server. Deleted data stays in the bot's backups for up to 7 more days, and in backups of the whole server for as long as those are kept after that.
 
 ### Reminders
 
@@ -79,6 +79,12 @@ Members who join the channel set with `/config temporary-voice channel` are move
 
 The bot needs the Manage Channels, Move Members, View Channel and Connect permissions. It also needs every permission that is allowed or denied in the joined channel's settings, such as Speak, to set it in the new channels too. For Manage Permissions, that means Administrator. `/config temporary-voice status` lists what is missing. No channels are made during a lockdown.
 
+### Tickets
+
+Members open a ticket with a button to talk to the staff in private. Each ticket is a private thread of the channel with the button, which the staff role is added to, and everyone can have one open at a time. The one who opened it and staff can close it, which locks the thread.
+
+The bot needs the View Channel, Send Messages, Create Private Threads, Send Messages in Threads, Manage Threads and Read Message History permissions in that channel. It also has to be able to mention the staff role: allow anyone to mention it, or give the bot Mention Everyone. Members with Manage Threads can see every ticket, as Discord lets them see all private threads.
+
 ### Configuration (Admin)
 
 - `/setup` - View what is set up in this server, what is not, and which permissions the bot misses
@@ -86,6 +92,9 @@ The bot needs the Manage Channels, Move Members, View Channel and Connect permis
 - `/config temporary-voice disable` / `status` - Turn this off, or view whether it works
 - `/config modlog channel channel:#channel` - Post warnings, timeouts, kicks and bans in a channel
 - `/config modlog disable` / `status` - Stop posting them, or view where they are posted
+- `/config tickets channel channel:#channel role:@role` - Post a button to open tickets in a channel, and set the role that answers them
+- `/config tickets transcripts [channel]` - Post the conversations of closed tickets in a channel that not everyone can see (empty to stop)
+- `/config tickets disable` / `status` - Stop people from opening tickets, or view whether they can
 - `/config starboard channel:#channel` - Set the starboard channel
 - `/config starboard threshold count:3` - Set the star threshold (default: 3)
 - `/config starboard disable` - Disable starboard

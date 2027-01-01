@@ -11,6 +11,7 @@ import {
   reminders,
   starboardMessages,
   temporaryVoiceChannels,
+  tickets,
   userSettings,
 } from '@/db/schema.js';
 
@@ -85,6 +86,7 @@ export const exportUserData = (userId: string) => ({
     .from(temporaryVoiceChannels)
     .where(eq(temporaryVoiceChannels.ownerId, userId))
     .all(),
+  tickets: db.select().from(tickets).where(eq(tickets.userId, userId)).all(),
 });
 
 // Deletes what belongs to someone themselves. The rest, such as their moderation

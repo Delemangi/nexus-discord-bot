@@ -13,6 +13,7 @@ import {
   describeCommands,
   describeModlog,
   describeStarboard,
+  describeTickets,
   describeVoiceHub,
 } from '@/services/serverStatus.js';
 
@@ -364,6 +365,10 @@ export const renderServer = (access: Access, result?: Result) => {
       status: describeVoiceHub(guild),
       title: 'Temporary voice channels',
     })}
+    <section>
+      <h2>Tickets</h2>
+      <p class="status">${renderText(access, describeTickets(guild))}</p>
+    </section>
     <section>
       <h2>Commands</h2>
       <p class="status">${renderText(access, describeCommands(guild))}</p>

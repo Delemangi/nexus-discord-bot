@@ -59,6 +59,12 @@ export const guildConfig = sqliteTable('guild_config', {
   // A Unicode emoji or a custom emoji as <:name:id>; null for ⭐.
   starboardEmoji: text('starboard_emoji'),
   starboardThreshold: integer('starboard_threshold').default(3),
+  // The channel that tickets are private threads of; null for no tickets.
+  ticketChannelId: text('ticket_channel_id'),
+  // The role that answers tickets.
+  ticketRoleId: text('ticket_role_id'),
+  // Where the conversations of closed tickets are posted; null for nowhere.
+  ticketTranscriptChannelId: text('ticket_transcript_channel_id'),
   updatedAt: integer('updated_at', { mode: 'timestamp' })
     .notNull()
     .$defaultFn(() => new Date()),
@@ -209,6 +215,24 @@ export const temporaryVoiceChannels = sqliteTable(
 );
 
 export type TemporaryVoiceChannel = typeof temporaryVoiceChannels.$inferSelect;
+
+// Open tickets. What is said in them is only on Discord.
+export const tickets = sqliteTable(
+  'tickets',
+  {
+    createdAt: integer('created_at', { mode: 'timestamp' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    guildId: text('guild_id').notNull(),
+    threadId: text('thread_id').primaryKey(),
+    userId: text('user_id').notNull(),
+  },
+  (table) => [
+    uniqueIndex('tickets_guild_user_unique').on(table.guildId, table.userId),
+  ],
+);
+
+export type Ticket = typeof tickets.$inferSelect;
 
 // Servers that the bot is no longer in, whose data is deleted after a while.
 export const departedGuilds = sqliteTable('departed_guilds', {

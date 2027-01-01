@@ -2,6 +2,10 @@ import { ChannelType, type Guild, PermissionFlagsBits } from 'discord.js';
 import { eq } from 'drizzle-orm';
 
 import { PURGE_PERMISSIONS } from '@/constants/purge.js';
+import {
+  TICKET_PERMISSIONS,
+  TRANSCRIPT_PERMISSIONS,
+} from '@/constants/tickets.js';
 import { db } from '@/db/index.js';
 import { guildConfig } from '@/db/schema.js';
 import {
@@ -130,6 +134,95 @@ export const describeVoiceHub = (guild: Guild) => {
     getVoiceHubProblem(guild, channelId) ??
     `✅ People who join <#${channelId}> get their own voice channel, except during a lockdown.`
   );
+};
+
+export const getMissingTicketPermissions = (guild: Guild, channelId: string) =>
+  getMissingPermissions(guild, channelId, TICKET_PERMISSIONS);
+
+// Why conversations of tickets cannot be posted in a channel, if so. They are
+// private, so never in one that the whole server can see.
+export const getTranscriptProblem = (guild: Guild, channelId: string) => {
+  const channel = guild.channels.cache.get(channelId);
+
+  if (channel === undefined) {
+    return '❌ The channel for conversations was deleted. Use `/config tickets transcripts` to set another.';
+  }
+
+  if (
+    channel
+      .permissionsFor(guild.roles.everyone)
+      .has(PermissionFlagsBits.ViewChannel)
+  ) {
+    return `❌ Everyone in this server can see <#${channelId}>. Conversations of tickets are private, so choose a channel that only staff can see.`;
+  }
+
+  const missing = getMissingPermissions(
+    guild,
+    channelId,
+    TRANSCRIPT_PERMISSIONS,
+  );
+
+  return missing.length > 0
+    ? `❌ I need these permissions in <#${channelId}>: ${missing.join(', ')}.`
+    : undefined;
+};
+
+// Why people cannot open tickets, if so.
+export const getTicketProblem = (guild: Guild) => {
+  const config = getConfig(guild.id);
+  const channelId = config?.ticketChannelId ?? undefined;
+
+  if (channelId === undefined) {
+    return '❌ Tickets are off. Use `/config tickets channel` to choose where people open them, and who answers.';
+  }
+
+  if (!guild.channels.cache.has(channelId)) {
+    return '❌ The channel for tickets was deleted. Use `/config tickets channel` to set another.';
+  }
+
+  if (!guild.roles.cache.has(config?.ticketRoleId ?? '')) {
+    return '❌ The role that answers tickets was deleted. Use `/config tickets channel` to set another.';
+  }
+
+  const missing = getMissingTicketPermissions(guild, channelId);
+
+  return missing.length > 0
+    ? `❌ People cannot open tickets: I need these permissions in <#${channelId}>: ${missing.join(', ')}.`
+    : undefined;
+};
+
+// Only roles that the bot may mention are added to tickets.
+export const getTicketRoleNote = (
+  guild: Guild,
+  channelId: string,
+  roleId: string,
+) => {
+  const canMention =
+    guild.roles.cache.get(roleId)?.mentionable === true ||
+    getMissingPermissions(guild, channelId, [
+      PermissionFlagsBits.MentionEveryone,
+    ]).length === 0;
+
+  return canMention
+    ? ''
+    : '\n⚠️ I cannot mention the role that answers, so only people with the Manage Threads permission will see tickets. Allow anyone to mention the role, or give me the Mention Everyone permission in that channel.';
+};
+
+export const describeTickets = (guild: Guild) => {
+  const problem = getTicketProblem(guild);
+
+  if (problem !== undefined) return problem;
+
+  const config = getConfig(guild.id);
+  const channelId = config?.ticketChannelId ?? '';
+  const transcriptId = config?.ticketTranscriptChannelId ?? undefined;
+  const transcripts =
+    transcriptId === undefined
+      ? 'Conversations of closed tickets are not posted anywhere, and stay in their threads.'
+      : (getTranscriptProblem(guild, transcriptId) ??
+        `Conversations of closed tickets are posted in <#${transcriptId}>.`);
+
+  return `✅ People can open tickets in <#${channelId}>.\n${transcripts}${getTicketRoleNote(guild, channelId, config?.ticketRoleId ?? '')}`;
 };
 
 // What commands refuse to run without.
