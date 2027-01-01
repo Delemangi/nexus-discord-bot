@@ -46,7 +46,7 @@ Timeouts, kicks and bans are recorded no matter who or what made them, including
 
 Members who join the channel set with `/config temporary-voice channel` are moved to a new voice channel of their own. It is in the same category, with the same permissions and user limit, and is deleted once everyone has left. Its owner can rename it or change its user limit in the channel's settings; a limit equal to the number of people in it keeps others out.
 
-The bot needs the Manage Channels, Move Members, View Channel and Connect permissions. Permissions that the bot does not have itself are not copied to new channels.
+The bot needs the Manage Channels, Move Members, View Channel and Connect permissions. It also needs every permission that the joined channel denies someone, such as Speak, to deny it in the new channels too. No channels are made during a lockdown.
 
 ### Configuration (Admin)
 

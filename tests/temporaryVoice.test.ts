@@ -4,13 +4,18 @@ import {
   HTTPError,
   OverwriteType,
   PermissionsBitField,
+  type PermissionsString,
 } from 'discord.js';
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { db } from '@/db/index.js';
-import { guildConfig, temporaryVoiceChannels } from '@/db/schema.js';
+import {
+  guildConfig,
+  lockdownSessions,
+  temporaryVoiceChannels,
+} from '@/db/schema.js';
 import { TemporaryVoiceListener } from '@/listeners/temporaryVoice.js';
 import { startTemporaryVoiceCleanup } from '@/services/temporaryVoice.js';
 
@@ -19,7 +24,7 @@ import { requireTestDatabase } from './helpers.js';
 requireTestDatabase();
 
 // A server whose voice channels and the people in them change like in Discord.
-const makeGuild = () => {
+const makeGuild = (hubDenies: PermissionsString[] = ['ViewChannel']) => {
   const channels = new Map<string, object>();
   const people = new Map<string, { channelId: string }>();
   const created: Array<{ name: string; permissionOverwrites: object[] }> = [];
@@ -55,6 +60,7 @@ const makeGuild = () => {
           'Connect',
           'ManageChannels',
           'ManageRoles',
+          'MoveMembers',
           'ViewChannel',
         ]),
       },
@@ -78,16 +84,18 @@ const makeGuild = () => {
     },
     guild,
     id: 'hub',
+    parent: null,
     permissionOverwrites: {
       cache: [
         {
           allow: new PermissionsBitField(['ManageRoles', 'Speak']),
-          deny: new PermissionsBitField(['ViewChannel']),
+          deny: new PermissionsBitField(hubDenies),
           id: 'g',
           type: OverwriteType.Role,
         },
       ],
     },
+    permissionsFor: () => new PermissionsBitField(PermissionsBitField.All),
     type: ChannelType.GuildVoice,
   };
   channels.set('hub', hub);
@@ -144,6 +152,7 @@ const track = (channelId: string, createdAt = new Date(0)) => {
 beforeEach(() => {
   db.delete(temporaryVoiceChannels).run();
   db.delete(guildConfig).run();
+  db.delete(lockdownSessions).run();
   db.insert(guildConfig)
     .values({ guildId: 'g', voiceHubChannelId: 'hub' })
     .run();
@@ -233,16 +242,64 @@ test('cleans up channels that were left while it was offline', async () => {
   assert.deepEqual(new Set(tracked()), new Set(['fresh', 'used']));
 });
 
-test('tries again when Discord is down, but not when refused', async () => {
+test('keeps trying to delete a channel', async () => {
   const { channels, client, options } = makeGuild();
-  channels.set('empty', {});
+  channels.set('empty', { manageable: false });
   track('empty');
 
+  // Without the permission, and while Discord is down.
+  await cleanUpOnce(client);
+  assert.ok(channels.has('empty'));
+  channels.set('empty', { manageable: true });
   options.deleteError = new HTTPError(503, '', 'DELETE', '', {});
   await cleanUpOnce(client);
   assert.deepEqual(tracked(), ['empty']);
 
-  options.deleteError = new HTTPError(403, '', 'DELETE', '', {});
+  Reflect.deleteProperty(options, 'deleteError');
   await cleanUpOnce(client);
   assert.deepEqual(tracked(), []);
+  assert.ok(!channels.has('empty'));
+});
+
+test('keeps the channel of an owner who rejoins the hub alone', async () => {
+  const { created, move, people } = makeGuild();
+
+  await move('ana', 'hub');
+  await move('ana', 'hub');
+
+  assert.equal(people.get('ana')?.channelId, 'new1');
+  assert.equal(created.length, 1);
+});
+
+test('keeps a channel whose owner is on their way back', async () => {
+  const { channels, move, people } = makeGuild();
+
+  await move('ana', 'hub');
+  await move('ben', 'new1');
+  await Promise.all([move('ana', 'hub'), move('ben', null)]);
+
+  assert.ok(channels.has('new1'));
+  assert.equal(people.get('ana')?.channelId, 'new1');
+
+  await move('ana', null);
+  assert.ok(!channels.has('new1'));
+});
+
+test('makes no channel that would allow more than the hub', async () => {
+  const { created, move } = makeGuild(['ViewChannel', 'Speak']);
+
+  await move('ana', 'hub');
+
+  assert.equal(created.length, 0);
+});
+
+test('makes no channels during a lockdown', async () => {
+  const { created, move } = makeGuild();
+  db.insert(lockdownSessions)
+    .values({ guildId: 'g', type: 'read-only', userId: 'admin' })
+    .run();
+
+  await move('ana', 'hub');
+
+  assert.equal(created.length, 0);
 });

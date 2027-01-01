@@ -13,7 +13,6 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 
 import { MAX_MESSAGE_LENGTH } from '@/constants/discord.js';
 import { STAR_EMOJI } from '@/constants/starboard.js';
-import { TEMPORARY_VOICE_PERMISSIONS } from '@/constants/temporaryVoice.js';
 import { db } from '@/db/index.js';
 import {
   guildConfig,
@@ -21,6 +20,7 @@ import {
   starboardMessages,
 } from '@/db/schema.js';
 import {
+  getMissingVoicePermissions,
   getTemporaryChannel,
   getVoiceHubId,
 } from '@/services/temporaryVoice.js';
@@ -67,19 +67,14 @@ const describeModlog = (guild: Guild, channelId: null | string | undefined) => {
     : `✅ Moderation actions are posted in <#${channelId}>.`;
 };
 
-// Checked in the whole server too, as new channels are made outside the hub.
-const getMissingVoicePermissions = (guild: Guild, channelId: string) => {
-  const channel = guild.channels.cache.get(channelId);
-  const { me } = guild.members;
+const getVoiceHubProblem = (guild: Guild, channelId: string) => {
+  const hub = guild.channels.cache.get(channelId);
+  const missing =
+    hub?.type === ChannelType.GuildVoice ? getMissingVoicePermissions(hub) : [];
 
-  return channel === undefined || me === null
-    ? []
-    : [
-        ...new Set([
-          ...me.permissions.missing(TEMPORARY_VOICE_PERMISSIONS),
-          ...channel.permissionsFor(me).missing(TEMPORARY_VOICE_PERMISSIONS),
-        ]),
-      ];
+  return missing.length > 0
+    ? `❌ I cannot make channels like <#${channelId}>. I need these permissions in this server, and in that channel and its category: ${missing.join(', ')}.`
+    : undefined;
 };
 
 const describeVoiceHub = (guild: Guild, channelId: string | undefined) => {
@@ -91,11 +86,10 @@ const describeVoiceHub = (guild: Guild, channelId: string | undefined) => {
     return '❌ The channel that people join was deleted. Use `/config temporary-voice channel` to set another.';
   }
 
-  const missing = getMissingVoicePermissions(guild, channelId);
-
-  return missing.length > 0
-    ? `❌ I cannot make voice channels: I need these permissions in this server and in <#${channelId}>: ${missing.join(', ')}.`
-    : `✅ People who join <#${channelId}> get their own voice channel.`;
+  return (
+    getVoiceHubProblem(guild, channelId) ??
+    `✅ People who join <#${channelId}> get their own voice channel, except during a lockdown.`
+  );
 };
 
 // A note for servers where the bot only knows about warnings.
@@ -500,14 +494,14 @@ export class ConfigCommand extends Subcommand {
     const { guild } = interaction;
     if (!guild) return;
 
-    const missing = getMissingVoicePermissions(guild, channel.id);
-    const isTemporary = getTemporaryChannel(channel.id) !== undefined;
+    const problem =
+      getTemporaryChannel(channel.id) === undefined
+        ? getVoiceHubProblem(guild, channel.id)
+        : `❌ <#${channel.id}> is a temporary channel itself. Choose one that stays.`;
 
-    if (isTemporary || missing.length > 0) {
+    if (problem !== undefined) {
       await interaction.reply({
-        content: isTemporary
-          ? `❌ <#${channel.id}> is a temporary channel itself. Choose one that stays.`
-          : `❌ I need these permissions in this server and in <#${channel.id}>: ${missing.join(', ')}.`,
+        content: problem,
         flags: [MessageFlags.Ephemeral],
       });
       return;
