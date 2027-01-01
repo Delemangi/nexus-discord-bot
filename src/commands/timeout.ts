@@ -6,7 +6,11 @@ import {
 } from 'discord.js';
 import { randomInt } from 'node:crypto';
 
-import { formatDuration, TIMEOUT_PRESETS } from '@/constants/timeout.js';
+import {
+  formatDuration,
+  SELF_TIMEOUT_REASON,
+  TIMEOUT_PRESETS,
+} from '@/constants/timeout.js';
 import { logger } from '@/logger/index.js';
 
 export class TimeoutCommand extends Command {
@@ -47,7 +51,7 @@ export class TimeoutCommand extends Command {
     const durationLabel = preset?.label ?? formatDuration(minutes);
 
     try {
-      await member.timeout(durationMs, 'Self-requested timeout');
+      await member.timeout(durationMs, SELF_TIMEOUT_REASON);
     } catch (error) {
       logger.error(`Failed to timeout ${member.user.tag}:`, error);
       await interaction.reply({

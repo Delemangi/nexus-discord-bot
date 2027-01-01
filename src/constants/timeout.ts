@@ -1,3 +1,6 @@
+// The audit log reason that tells these apart from timeouts by moderators.
+export const SELF_TIMEOUT_REASON = 'Self-requested timeout';
+
 export const TIMEOUT_PRESETS = [
   { label: '1 minute', minutes: 1 },
   { label: '30 minutes', minutes: 30 },

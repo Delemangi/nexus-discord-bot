@@ -1,6 +1,7 @@
 import type { OverwriteType } from 'discord.js';
 
 import {
+  index,
   integer,
   primaryKey,
   sqliteTable,
@@ -8,6 +9,7 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/sqlite-core';
 
+import type { ModerationType } from '@/constants/moderation.js';
 import type { ReminderRecurrence } from '@/constants/reminder.js';
 
 export const reminders = sqliteTable('reminders', {
@@ -51,6 +53,8 @@ export const guildConfig = sqliteTable('guild_config', {
     .notNull()
     .$defaultFn(() => new Date()),
   guildId: text('guild_id').primaryKey(),
+  // Where moderation actions are posted; null for nowhere.
+  modlogChannelId: text('modlog_channel_id'),
   starboardChannelId: text('starboard_channel_id'),
   // A Unicode emoji or a custom emoji as <:name:id>; null for ⭐.
   starboardEmoji: text('starboard_emoji'),
@@ -153,6 +157,35 @@ export const userSettings = sqliteTable('user_settings', {
 });
 
 export type UserSettings = typeof userSettings.$inferSelect;
+
+// Warnings, and the timeouts, kicks and bans from servers' audit logs.
+export const moderationActions = sqliteTable(
+  'moderation_actions',
+  {
+    // The audit log entry it comes from, so that none is recorded twice; null
+    // for warnings, which only the bot knows about.
+    auditLogId: text('audit_log_id'),
+    createdAt: integer('created_at', { mode: 'timestamp' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    // When a timeout ends; null for other actions, or when not known.
+    expiresAt: integer('expires_at', { mode: 'timestamp' }),
+    guildId: text('guild_id').notNull(),
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    // Null when nobody in particular did it, such as AutoMod.
+    moderatorId: text('moderator_id'),
+    reason: text('reason'),
+    type: text('type').$type<ModerationType>().notNull(),
+    userId: text('user_id').notNull(),
+  },
+  (table) => [
+    uniqueIndex('moderation_actions_audit_log_unique').on(table.auditLogId),
+    index('moderation_actions_guild_user').on(table.guildId, table.userId),
+  ],
+);
+
+export type ModerationAction = typeof moderationActions.$inferSelect;
+export type NewModerationAction = typeof moderationActions.$inferInsert;
 
 // Channels (and their threads) whose messages never go on the starboard.
 export const starboardIgnoredChannels = sqliteTable(

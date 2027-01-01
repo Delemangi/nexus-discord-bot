@@ -4,8 +4,9 @@ import {
 } from 'discord.js';
 import { format } from 'winston';
 
-// Options holding personal text, such as what a reminder is about.
-const PRIVATE_OPTIONS = new Set(['message']);
+// Options holding personal text, such as what a reminder is about or why
+// someone was warned.
+const PRIVATE_OPTIONS = new Set(['message', 'reason']);
 
 export const formatOptions = (
   opts: readonly CommandInteractionOption[],

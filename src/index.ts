@@ -31,6 +31,8 @@ const client = new SapphireClient({
   baseUserDirectory: import.meta.dirname,
   intents: [
     GatewayIntentBits.Guilds,
+    // Bans, kicks and timeouts, in servers that let the bot see the audit log.
+    GatewayIntentBits.GuildModeration,
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.GuildMessageReactions,
     GatewayIntentBits.MessageContent,
