@@ -25,7 +25,6 @@ The database is created in `data/` and migrated automatically on startup.
 - `/reminder list` - List your reminders
 - `/reminder delete [reminder]` - Delete a reminder (pick one, or leave empty for buttons)
 - `/reminder timezone [zone]` - View or set your timezone for reminder times
-- **Remind me about this** (right-click a message, then Apps) - Get a reminder with a link to the message
 - `/admin-reminders user:@user [delete]` - View, or delete, reminders of a specific user, also after they left
 
 Reminders are sent in the channel they were set in, or in a DM if their owner cannot write there. Those for a channel are deleted when they come due after their owner has left the server.
