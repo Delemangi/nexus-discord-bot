@@ -26,7 +26,7 @@ When the bot is removed from a server, the data of that server is deleted after 
 
 Under the GDPR, there has to be a legal basis for using personal data:
 
-- **To provide what you asked for**, under the [terms of service](TERMS.md): your reminders, timezone and temporary voice channels.
+- **To provide what you asked for**, under the [terms of service](TERMS.md): your reminders, timezone and temporary voice channels, and logging in on the website.
 - **Legitimate interests:** servers need to moderate, to lock their channels, and to show popular messages, and the bot has to be kept working and safe from abuse. This covers moderation records, lockdowns, the starboard, server settings, logs and backups.
 
 No decisions about you are made automatically from this data.
@@ -40,9 +40,15 @@ The bot receives the messages of the channels it can see. It keeps recent ones i
 
 Messages are never used to train AI models.
 
+## Dashboard
+
+If you log in on the bot's website, Discord tells the bot your ID, your name, and which servers you are in. The bot keeps your ID, your name, and the IDs of the servers that you can manage in memory, until you log out, for at most a day. It does not store them, and does not keep access to your Discord account.
+
+The website uses two cookies, which are only needed to log in: one while you log in, for at most 10 minutes, and one that keeps you logged in, for at most a day. It does not track you. Your IP address is kept in memory for a minute when you log in, to stop abuse.
+
 ## Logs
 
-To find problems and abuse, the bot logs which commands are used, by whom (username and ID), in which server, and with which options. The text and time of reminders, as they were typed, the reasons of warnings and lockdowns, and the text that `/purge` searches for are left out. Errors are logged too, and can contain usernames and IDs.
+To find problems and abuse, the bot logs which commands are used, by whom (username and ID), in which server, and with which options. The text and time of reminders, as they were typed, the reasons of warnings and lockdowns, and the text that `/purge` searches for are left out. Changes of settings on the website are logged with who made them, by ID. Errors are logged too, and can contain usernames and IDs.
 
 Logs are not deleted after a fixed time. In the bot's log files, new ones replace the oldest ones once there are about 50 MB. The system that the bot runs on can keep another copy, until the bot is updated.
 

@@ -26,6 +26,16 @@ If you restore a backup because an update went wrong, first set the image in `co
 
 Everything since the backup is undone: reminders that were sent since then are sent again, and data that people deleted with `/my-data delete` is back.
 
+### Dashboard
+
+People can change the settings of servers they manage on a website too, which is part of the bot. To turn it on:
+
+1. In the [Discord Developer Portal](https://discord.com/developers/applications), open your app, go to OAuth2, and add `https://example.com/callback` to the redirects, with your own domain
+2. Set `DASHBOARD_URL` to your address, such as `https://example.com`, and `CLIENT_SECRET` to the client secret from the same page
+3. Let a web server with HTTPS, such as Caddy, pass requests for your domain to port 3000. Keep that port closed to everyone else, as logins are limited by the address that the web server passes on
+
+It only works at that exact address. `/health` answers 200 while the bot is connected to Discord. People have to log in again when the bot restarts.
+
 ## Commands
 
 ### General

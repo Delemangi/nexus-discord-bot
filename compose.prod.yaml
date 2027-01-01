@@ -3,10 +3,15 @@ name: nexus-discord-bot
 services:
   bot:
     environment:
+      CLIENT_SECRET: ${CLIENT_SECRET:-}
+      DASHBOARD_URL: ${DASHBOARD_URL:-}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       TOKEN: ${TOKEN}
       TZ: ${TZ}
     image: ghcr.io/delemangi/nexus-discord-bot:latest
+    # The dashboard, for a web server on this computer.
+    ports:
+      - 127.0.0.1:3000:3000
     restart: unless-stopped
     volumes:
       - ./logs:/app/logs

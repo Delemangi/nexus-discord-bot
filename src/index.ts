@@ -8,6 +8,7 @@ import {
 } from '@sapphire/framework';
 import { Events, GatewayIntentBits, Partials } from 'discord.js';
 
+import { startConfiguredDashboard } from '@/dashboard/index.js';
 import { closeDatabase } from '@/db/index.js';
 import { logger } from '@/logger/index.js';
 import { SapphireLogger } from '@/logger/sapphire.js';
@@ -65,6 +66,7 @@ client.once(Events.ClientReady, (readyClient) => {
     startTemporaryVoiceCleanup(readyClient),
     startGuildDataCleanup(readyClient),
     startDatabaseBackups(),
+    startConfiguredDashboard(readyClient),
   );
 });
 

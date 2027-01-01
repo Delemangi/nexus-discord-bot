@@ -8,16 +8,21 @@ import {
   type SlashCommandChannelOption,
   type SlashCommandIntegerOption,
 } from 'discord.js';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
 
 import { MAX_MESSAGE_LENGTH } from '@/constants/discord.js';
 import { STAR_EMOJI } from '@/constants/starboard.js';
-import { db } from '@/db/index.js';
 import {
-  guildConfig,
-  starboardIgnoredChannels,
-  starboardMessages,
-} from '@/db/schema.js';
+  getEmojiProblem,
+  getIgnoredChannelIds,
+  getNewVoiceHubProblem,
+  getSettings,
+  ignoreChannels,
+  MAX_EMOJI_INPUT_LENGTH,
+  MAX_STARBOARD_THRESHOLD,
+  MIN_STARBOARD_THRESHOLD,
+  saveSettings,
+  unignoreChannels,
+} from '@/services/guildSettings.js';
 import {
   describeModlog,
   describeStarboard,
@@ -25,10 +30,7 @@ import {
   getAuditLogNote,
   getMissingModlogPermissions,
   getMissingStarboardPermissions,
-  getVoiceHubProblem,
 } from '@/services/serverStatus.js';
-import { getTemporaryChannel } from '@/services/temporaryVoice.js';
-import { getCustomEmojiId, isEmoji } from '@/utils/emoji.js';
 import { truncateText } from '@/utils/messages.js';
 
 const configureChannelOption = (option: SlashCommandChannelOption) =>
@@ -51,15 +53,12 @@ const configureIgnoredChannelOption = (option: SlashCommandChannelOption) =>
     )
     .setRequired(true);
 
-// Long enough for <a:name:id> with a 32-character name.
-const MAX_EMOJI_INPUT_LENGTH = 64;
-
 const configureCountOption = (option: SlashCommandIntegerOption) =>
   option
     .setName('count')
     .setDescription('Number of stars required')
-    .setMinValue(1)
-    .setMaxValue(50)
+    .setMinValue(MIN_STARBOARD_THRESHOLD)
+    .setMaxValue(MAX_STARBOARD_THRESHOLD)
     .setRequired(true);
 
 export class ConfigCommand extends Subcommand {
@@ -123,13 +122,7 @@ export class ConfigCommand extends Subcommand {
       return;
     }
 
-    db.insert(guildConfig)
-      .values({ guildId: guild.id, modlogChannelId: channel.id })
-      .onConflictDoUpdate({
-        set: { modlogChannelId: channel.id, updatedAt: new Date() },
-        target: guildConfig.guildId,
-      })
-      .run();
+    saveSettings(guild.id, { modlogChannelId: channel.id });
 
     await interaction.reply({
       content: `✅ Moderation actions will be posted in <#${channel.id}>. Everyone who can see it can read them.${getAuditLogNote(guild)}`,
@@ -143,10 +136,7 @@ export class ConfigCommand extends Subcommand {
     const { guildId } = interaction;
     if (!guildId) return;
 
-    db.update(guildConfig)
-      .set({ modlogChannelId: null, updatedAt: new Date() })
-      .where(eq(guildConfig.guildId, guildId))
-      .run();
+    saveSettings(guildId, { modlogChannelId: null });
 
     await interaction.reply({
       content:
@@ -184,31 +174,7 @@ export class ConfigCommand extends Subcommand {
       return;
     }
 
-    await db
-      .insert(guildConfig)
-      .values({
-        guildId,
-        starboardChannelId: channel.id,
-      })
-      .onConflictDoUpdate({
-        set: {
-          starboardChannelId: channel.id,
-          updatedAt: new Date(),
-        },
-        target: guildConfig.guildId,
-      });
-
-    // Posts from before their channel was recorded, in servers whose starboard
-    // was disabled at the time, are assumed to be in this channel.
-    await db
-      .update(starboardMessages)
-      .set({ starboardChannelId: channel.id })
-      .where(
-        and(
-          eq(starboardMessages.guildId, guildId),
-          isNull(starboardMessages.starboardChannelId),
-        ),
-      );
+    saveSettings(guildId, { starboardChannelId: channel.id });
 
     await interaction.reply({
       content: `✅ Starboard channel set to <#${channel.id}>`,
@@ -222,13 +188,7 @@ export class ConfigCommand extends Subcommand {
     const { guildId } = interaction;
     if (!guildId) return;
 
-    await db
-      .update(guildConfig)
-      .set({
-        starboardChannelId: null,
-        updatedAt: new Date(),
-      })
-      .where(eq(guildConfig.guildId, guildId));
+    saveSettings(guildId, { starboardChannelId: null });
 
     await interaction.reply({
       content: '✅ Starboard has been disabled.',
@@ -244,33 +204,17 @@ export class ConfigCommand extends Subcommand {
 
     const input = interaction.options.getString('emoji')?.trim() ?? null;
 
-    if (input !== null && !isEmoji(input)) {
+    const problem = input === null ? undefined : getEmojiProblem(guild, input);
+
+    if (problem !== undefined) {
       await interaction.reply({
-        content:
-          '❌ That is not an emoji. Use a single emoji, or a custom emoji from this server.',
+        content: problem,
         flags: [MessageFlags.Ephemeral],
       });
       return;
     }
 
-    const customId = input === null ? undefined : getCustomEmojiId(input);
-
-    // The bot can only show custom emojis it has access to.
-    if (customId !== undefined && !guild.emojis.cache.has(customId)) {
-      await interaction.reply({
-        content: '❌ Custom emojis have to be from this server.',
-        flags: [MessageFlags.Ephemeral],
-      });
-      return;
-    }
-
-    db.insert(guildConfig)
-      .values({ guildId: guild.id, starboardEmoji: input })
-      .onConflictDoUpdate({
-        set: { starboardEmoji: input, updatedAt: new Date() },
-        target: guildConfig.guildId,
-      })
-      .run();
+    saveSettings(guild.id, { starboardEmoji: input });
 
     await interaction.reply({
       content: `✅ Starboard emoji set to ${input ?? STAR_EMOJI}. Existing posts keep counting the emoji they were created with.`,
@@ -285,10 +229,7 @@ export class ConfigCommand extends Subcommand {
     const { guildId } = interaction;
     if (!guildId) return;
 
-    db.insert(starboardIgnoredChannels)
-      .values({ channelId: channel.id, guildId })
-      .onConflictDoNothing()
-      .run();
+    ignoreChannels(guildId, [channel.id]);
 
     await interaction.reply({
       content: `✅ Messages in <#${channel.id}> (and its threads) no longer go on the starboard. Posts already there stay and keep updating.`,
@@ -302,11 +243,7 @@ export class ConfigCommand extends Subcommand {
     const { guild, guildId } = interaction;
     if (!guild || !guildId) return;
 
-    const config = db
-      .select()
-      .from(guildConfig)
-      .where(eq(guildConfig.guildId, guildId))
-      .get();
+    const config = getSettings(guildId);
 
     if (!config?.starboardChannelId) {
       await interaction.reply({
@@ -316,25 +253,11 @@ export class ConfigCommand extends Subcommand {
       return;
     }
 
-    const ignoredIds = db
-      .select()
-      .from(starboardIgnoredChannels)
-      .where(eq(starboardIgnoredChannels.guildId, guildId))
-      .all()
-      .map(({ channelId }) => channelId);
+    const ignoredIds = getIgnoredChannelIds(guildId);
     // Forget ignored channels that have since been deleted.
     const deletedIds = ignoredIds.filter((id) => !guild.channels.cache.has(id));
 
-    if (deletedIds.length > 0) {
-      db.delete(starboardIgnoredChannels)
-        .where(
-          and(
-            eq(starboardIgnoredChannels.guildId, guildId),
-            inArray(starboardIgnoredChannels.channelId, deletedIds),
-          ),
-        )
-        .run();
-    }
+    if (deletedIds.length > 0) unignoreChannels(guildId, deletedIds);
 
     const ignored = ignoredIds
       .filter((id) => !deletedIds.includes(id))
@@ -360,19 +283,7 @@ export class ConfigCommand extends Subcommand {
     const { guildId } = interaction;
     if (!guildId) return;
 
-    await db
-      .insert(guildConfig)
-      .values({
-        guildId,
-        starboardThreshold: count,
-      })
-      .onConflictDoUpdate({
-        set: {
-          starboardThreshold: count,
-          updatedAt: new Date(),
-        },
-        target: guildConfig.guildId,
-      });
+    saveSettings(guildId, { starboardThreshold: count });
 
     await interaction.reply({
       content: `✅ Starboard threshold set to **${count}** stars`,
@@ -387,19 +298,11 @@ export class ConfigCommand extends Subcommand {
     const { guildId } = interaction;
     if (!guildId) return;
 
-    const result = db
-      .delete(starboardIgnoredChannels)
-      .where(
-        and(
-          eq(starboardIgnoredChannels.guildId, guildId),
-          eq(starboardIgnoredChannels.channelId, channel.id),
-        ),
-      )
-      .run();
+    const count = unignoreChannels(guildId, [channel.id]);
 
     await interaction.reply({
       content:
-        result.changes > 0
+        count > 0
           ? `✅ Messages in <#${channel.id}> can go on the starboard again.`
           : `❌ <#${channel.id}> is not ignored.`,
       flags: [MessageFlags.Ephemeral],
@@ -413,10 +316,7 @@ export class ConfigCommand extends Subcommand {
     const { guild } = interaction;
     if (!guild) return;
 
-    const problem =
-      getTemporaryChannel(channel.id) === undefined
-        ? getVoiceHubProblem(guild, channel.id)
-        : `❌ <#${channel.id}> is a temporary channel itself. Choose one that stays.`;
+    const problem = getNewVoiceHubProblem(guild, channel.id);
 
     if (problem !== undefined) {
       await interaction.reply({
@@ -426,13 +326,7 @@ export class ConfigCommand extends Subcommand {
       return;
     }
 
-    db.insert(guildConfig)
-      .values({ guildId: guild.id, voiceHubChannelId: channel.id })
-      .onConflictDoUpdate({
-        set: { updatedAt: new Date(), voiceHubChannelId: channel.id },
-        target: guildConfig.guildId,
-      })
-      .run();
+    saveSettings(guild.id, { voiceHubChannelId: channel.id });
 
     await interaction.reply({
       content: `✅ People who join <#${channel.id}> now get their own voice channel, with the same permissions and user limit. They can rename it and change its limit in its settings, and it is deleted once it is empty.`,
@@ -446,10 +340,7 @@ export class ConfigCommand extends Subcommand {
     const { guildId } = interaction;
     if (!guildId) return;
 
-    db.update(guildConfig)
-      .set({ updatedAt: new Date(), voiceHubChannelId: null })
-      .where(eq(guildConfig.guildId, guildId))
-      .run();
+    saveSettings(guildId, { voiceHubChannelId: null });
 
     await interaction.reply({
       content:
