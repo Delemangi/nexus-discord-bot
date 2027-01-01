@@ -11,37 +11,28 @@ import {
   buildDeleteButtons,
   deletePromptContent,
 } from '@/components/reminder.js';
-import { MAX_MESSAGE_LENGTH } from '@/constants/discord.js';
 import {
   MAX_AUTOCOMPLETE_CHOICES,
   MAX_CHOICE_NAME_LENGTH,
   MAX_LIST_LENGTH,
   MAX_REMINDER_LENGTH,
-  MAX_REMINDERS_PER_USER,
   MAX_TIME_ZONE_LENGTH,
   MAX_WHEN_LENGTH,
   RECURRENCE_LABELS,
   REMINDER_RECURRENCE,
 } from '@/constants/reminder.js';
 import { db } from '@/db/index.js';
-import { type Reminder, reminders } from '@/db/schema.js';
+import { reminders } from '@/db/schema.js';
+import {
+  buildConfirmation,
+  createReminder,
+  getUserReminders,
+  readWhen,
+} from '@/services/reminderCreate.js';
 import { editReminder } from '@/services/reminderEdit.js';
 import { getUserTimeZone, setUserTimeZone } from '@/services/userSettings.js';
 import { joinWithinLimit, truncateText } from '@/utils/messages.js';
-import {
-  hasClockTime,
-  isValidTimeZone,
-  parseReminderTime,
-  searchTimeZones,
-} from '@/utils/timezone.js';
-
-const getUserReminders = (userId: string) =>
-  db
-    .select()
-    .from(reminders)
-    .where(eq(reminders.userId, userId))
-    .orderBy(reminders.remindAt)
-    .all();
+import { isValidTimeZone, searchTimeZones } from '@/utils/timezone.js';
 
 const formatDate = (date: Date, timeZone?: string) =>
   new Intl.DateTimeFormat('en-GB', {
@@ -58,52 +49,6 @@ const REPEAT_CHOICES = Object.entries(RECURRENCE_LABELS).map(
 
 const getRecurrence = (value: null | string) =>
   Object.values(REMINDER_RECURRENCE).find((recurrence) => recurrence === value);
-
-// Reads when to send a reminder, or explains why that is not possible.
-const readWhen = (when: string, timeZone: string | undefined) => {
-  const date = parseReminderTime(when, new Date(), timeZone);
-
-  if (date === null) {
-    return {
-      error: `❌ I couldn't understand "${when}". Try something like "in 2 hours", "tomorrow at 3pm", or "next monday".`,
-    };
-  }
-
-  return date.getTime() <= Date.now()
-    ? { error: '❌ The reminder time must be in the future.' }
-    : { date };
-};
-
-// Confirms a new or changed reminder. `when` is the time as the user wrote it.
-const buildConfirmation = (
-  { message, recurrence, remindAt }: Reminder,
-  {
-    intro,
-    timeZone,
-    when,
-  }: {
-    intro: string;
-    timeZone: string | undefined;
-    when: null | string;
-  },
-) => {
-  const relative = time(remindAt, TimestampStyles.RelativeTime);
-  const full = time(remindAt, TimestampStyles.LongDateShortTime);
-  // Only clock times ("at 3pm") depend on the timezone, not "in 2 hours".
-  const tip =
-    timeZone === undefined && when !== null && hasClockTime(when)
-      ? '\n-# Times are read in the server timezone. Set yours with `/reminder timezone`.'
-      : '';
-  const repeats =
-    recurrence === null ? '' : `, then ${RECURRENCE_LABELS[recurrence]}`;
-  const prefix = `✅ ${intro} ${relative} (${full})${repeats}:\n`;
-  const quote = truncateText(
-    `> ${message.replaceAll('\n', '\n> ')}`,
-    MAX_MESSAGE_LENGTH - prefix.length - tip.length,
-  );
-
-  return `${prefix}${quote}${tip}`;
-};
 
 export class ReminderCommand extends Subcommand {
   constructor(context: Subcommand.LoaderContext, options: Subcommand.Options) {
@@ -171,53 +116,13 @@ export class ReminderCommand extends Subcommand {
   }
 
   async chatInputCreate(interaction: Subcommand.ChatInputCommandInteraction) {
-    const message = interaction.options.getString('message', true);
-    const when = interaction.options.getString('when', true);
-    const recurrence = getRecurrence(interaction.options.getString('repeat'));
-    const timeZone = getUserTimeZone(interaction.user.id);
-    const { date, error } = readWhen(when, timeZone);
-
-    if (date === undefined) {
-      await interaction.reply({
-        content: error,
-        flags: [MessageFlags.Ephemeral],
-      });
-      return;
-    }
-
-    if (
-      getUserReminders(interaction.user.id).length >= MAX_REMINDERS_PER_USER
-    ) {
-      await interaction.reply({
-        content: `❌ You can have at most ${MAX_REMINDERS_PER_USER} reminders. Delete one with \`/reminder delete\` first.`,
-        flags: [MessageFlags.Ephemeral],
-      });
-      return;
-    }
-
-    const reminder = db
-      .insert(reminders)
-      .values({
-        channelId: interaction.channelId,
-        guildId: interaction.guildId,
-        message,
-        recurrence: recurrence ?? null,
-        recurrenceAnchor: recurrence === undefined ? null : date,
-        remindAt: date,
-        timezone: timeZone ?? null,
-        userId: interaction.user.id,
-      })
-      .returning()
-      .get();
-
-    await interaction.reply({
-      content: buildConfirmation(reminder, {
-        intro: "I'll remind you",
-        timeZone,
-        when,
-      }),
-      flags: [MessageFlags.Ephemeral],
+    const { content } = await createReminder(interaction, {
+      message: interaction.options.getString('message', true),
+      recurrence: getRecurrence(interaction.options.getString('repeat')),
+      when: interaction.options.getString('when', true),
     });
+
+    await interaction.reply({ content, flags: [MessageFlags.Ephemeral] });
   }
 
   async chatInputDelete(interaction: Subcommand.ChatInputCommandInteraction) {
