@@ -12,6 +12,7 @@ import { setImmediate } from 'node:timers/promises';
 
 import {
   MAX_SINGLE_POSTS,
+  MAX_WAITING_CHANGES,
   MESSAGE_LOG_LIFETIME,
 } from '@/constants/messageLog.js';
 import { db } from '@/db/index.js';
@@ -89,6 +90,7 @@ const makeGuild = () => {
   };
 
   addChannel('chat', []);
+  addChannel('other', []);
   addChannel('owners', [['everyone', HIDDEN]]);
   addChannel('nsfw', [], { nsfw: true });
   addChannel(
@@ -162,7 +164,7 @@ test('shows a deleted message once, with what else was in it', async () => {
   const { guild, sent } = makeGuild();
   const forward = makeMessage(guild, 'x', {
     attachments: new Collection([['f', { name: 'cat.png' }]]),
-    content: '[bank](https://scam.example)',
+    content: '[a](https://a.example) [b](https://b.example)',
     stickers: new Collection([['s', { name: 'wave' }]]),
   });
   rememberMessage(
@@ -181,7 +183,7 @@ test('shows a deleted message once, with what else was in it', async () => {
   assert.ok(sent[0]?.content.includes('> Forwarded:'));
   assert.ok(sent[0]?.content.endsWith('> File: cat.png\n> Sticker: wave'));
   // The link does not hide where it goes.
-  assert.ok(sent[0]?.content.includes('\\[bank]'));
+  assert.ok(!sent[0]?.content.includes(']('));
 });
 
 test('puts long messages in a file', async () => {
@@ -310,6 +312,47 @@ test('posts many changes together, and loses none', async () => {
 
   assert.equal(sent.length, 2);
   assert.ok(ids.every((id) => text.includes(`text of ${id}.`)));
+});
+
+test('groups changes by channel, and drops edits before deletions', async () => {
+  const { guild, sent, state } = makeGuild();
+  const { promise, resolve } = Promise.withResolvers<undefined>();
+  state.wait = promise;
+
+  rememberMessage(makeMessage(guild, 'first'));
+  logDeletion(guild, 'first');
+  await settle();
+
+  const places = [{ channelId: 'chat' }, { channelId: 'other' }];
+  for (const [index, place] of places.entries()) {
+    rememberMessage(makeMessage(guild, `e${index}`, place));
+  }
+  rememberMessage(
+    makeMessage(guild, 'bad', { content: 'Deleted: [fake]\nAfter:' }),
+  );
+  logDeletion(guild, 'bad');
+
+  // Edits of two channels in turn.
+  for (let edit = 0; edit < MAX_WAITING_CHANGES + 9; edit++) {
+    const index = edit % places.length;
+    logEdit(
+      makeMessage(guild, `e${index}`, {
+        ...places[index],
+        content: `edit ${edit}`,
+      }),
+    );
+  }
+  resolve(undefined);
+  await settle();
+  const texts = sent.map(
+    ({ files }) => files?.[0]?.attachment.toString() ?? '',
+  );
+
+  // The first one, a file for each channel, and the note.
+  assert.equal(sent.length, 4);
+  // What people write does not look like an entry of its own.
+  assert.ok(texts[1]?.includes('> Deleted: [fake]\n> After:'));
+  assert.ok(sent.some(({ content }) => content.includes('10 more changes')));
 });
 
 test('goes on after a post fails, without skipping the next one', async () => {

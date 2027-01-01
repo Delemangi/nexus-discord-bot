@@ -198,7 +198,10 @@ export const isPrivateFrom = async (
         .filter(({ deny }) => deny.has(ViewChannel))
         .values(),
     ]
-      .filter(({ type }) => type === OverwriteType.Member)
+      .filter(
+        ({ id, type }) =>
+          type === OverwriteType.Member && id !== guild.members.me?.id,
+      )
       .map(({ id }) => id),
   );
 

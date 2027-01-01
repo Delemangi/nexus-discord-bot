@@ -13,6 +13,7 @@ import { MAX_MESSAGE_LENGTH } from '@/constants/discord.js';
 import {
   MAX_MESSAGE_LOG_FILE_SIZE,
   MAX_SINGLE_POSTS,
+  MAX_WAITING_CHANGES,
   MESSAGE_LOG_SWEEP_INTERVAL,
 } from '@/constants/messageLog.js';
 import { logger } from '@/logger/index.js';
@@ -29,14 +30,18 @@ import {
 type Change = {
   // For when it is posted together with others, in a file.
   fileText: string;
-  post: MessageCreateOptions;
+  isEdit: boolean;
+  makePost: () => MessageCreateOptions;
   sourceId: string;
 };
 
+// `dropped` is how many changes were not posted as too many waited.
+type Queue = { changes: Change[]; dropped: number };
+
 const memory = createMessageMemory();
 
-// The changes of each server that has some. The first ones may be on their way.
-const queues = new Map<string, Change[]>();
+// The changes of each server that has some.
+const queues = new Map<string, Queue>();
 
 // Where changes are posted, if that is on and works.
 const getLogChannel = (guild: Guild) => {
@@ -128,9 +133,13 @@ export const rememberMessage = (message: Message) => {
   memory.add(guild.id, toRemembered(message));
 };
 
+const prefixLines = (text: string) => `> ${text.replaceAll('\n', '\n> ')}`;
+
 // Shown as it was written, so that links cannot hide where they go.
 const quote = (text: string) =>
-  `> ${escapeMarkdown(text, { heading: true, maskedLink: true }).replaceAll('\n', '\n> ')}`;
+  prefixLines(
+    escapeMarkdown(text, { heading: true }).replaceAll('](', String.raw`]\(`),
+  );
 
 const describeAuthor = ({ authorId, authorName }: RememberedMessage) =>
   `<@${authorId}> (\`${authorName}\`, \`${authorId}\`)`;
@@ -138,8 +147,9 @@ const describeAuthor = ({ authorId, authorName }: RememberedMessage) =>
 const formatTime = (time: number) =>
   `${new Date(time).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 
+// What people wrote is marked, so that it cannot pass for another entry.
 const describeForFile = (message: RememberedMessage) =>
-  `[${formatTime(message.sentAt)}] ${message.authorName} (${message.authorId})\n${message.text}`;
+  `[${formatTime(message.sentAt)}] ${message.authorName} (${message.authorId})\n${prefixLines(message.text)}`;
 
 const makeFile = (text: string) => ({
   attachment: Buffer.from(`${text}\n`),
@@ -147,7 +157,7 @@ const makeFile = (text: string) => ({
 });
 
 // The text is a file when it is too long for a message.
-const makePost = (
+const buildPost = (
   heading: string,
   quoted: string,
   fileText: string,
@@ -169,9 +179,14 @@ const canShow = async (
 
   if (source === undefined) return false;
 
-  const isAgeRestricted = isNsfwChannel(source) && !isNsfwChannel(logChannel);
+  try {
+    const isPrivate = await isPrivateFrom(source, logChannel);
 
-  return !isAgeRestricted && !(await isPrivateFrom(source, logChannel));
+    return !isPrivate && (!isNsfwChannel(source) || isNsfwChannel(logChannel));
+  } catch (error) {
+    logger.warn(`Failed to check who can see channel ${sourceId}:`, error);
+    return false;
+  }
 };
 
 // As many changes as fit in a file, and how many that is.
@@ -190,86 +205,98 @@ const joinChanges = (changes: Change[]) => {
 
 // Checked for each post, as the settings and permissions can change while
 // others are on their way.
-const postNext = async (guild: Guild, queue: Change[]) => {
+const postNext = async (guild: Guild, queue: Queue, sourceId: string) => {
   const logChannel = getLogChannel(guild);
-
-  if (logChannel === undefined) {
-    queue.length = 0;
-    return;
-  }
-
-  const sourceId = queue[0]?.sourceId ?? '';
-  const isShown = await canShow(guild, sourceId, logChannel);
+  const isShown =
+    logChannel !== undefined && (await canShow(guild, sourceId, logChannel));
 
   // The log was turned off or moved in the meantime.
   if (
     queues.get(guild.id) !== queue ||
-    getLogChannel(guild)?.id !== logChannel.id
+    getLogChannel(guild)?.id !== logChannel?.id
   ) {
     return;
   }
 
   // Only those from the same channel, as that decides who may see them.
-  const end = queue.findIndex((change) => change.sourceId !== sourceId);
-  const changes = queue.slice(0, end === -1 ? queue.length : end);
-
-  if (!isShown) {
-    queue.splice(0, changes.length);
-    return;
-  }
-
-  const [first] = changes;
-
-  if (first === undefined) return;
-
+  const changes = queue.changes.filter(
+    (change) => change.sourceId === sourceId,
+  );
   const { count, text } =
     changes.length > MAX_SINGLE_POSTS
       ? joinChanges(changes)
       : { count: 1, text: '' };
+  const done = new Set(isShown ? changes.slice(0, count) : changes);
+  const [first] = changes;
 
-  queue.splice(0, count);
+  queue.changes = queue.changes.filter((change) => !done.has(change));
+
+  if (!isShown || first === undefined) return;
+
+  const post =
+    count === 1
+      ? first.makePost()
+      : {
+          content: `📄 ${count} changes in <#${sourceId}> in a short time`,
+          files: [makeFile(text)],
+        };
+  const { dropped } = queue;
+
+  queue.dropped = 0;
 
   await logChannel.send({
-    ...(count === 1
-      ? first.post
-      : {
-          content: `📄 ${count} messages in <#${sourceId}> were edited or deleted in a short time`,
-          files: [makeFile(text)],
-        }),
+    ...post,
     allowedMentions: { parse: [] },
     flags: [MessageFlags.SuppressEmbeds],
   });
+
+  if (dropped > 0) {
+    await logChannel.send({
+      content: `⚠️ ${dropped} more changes are not shown, as there were too many at once.`,
+    });
+  }
 };
 
 // Posts one after another until none are left. Never throws, as nobody is
 // waiting for an answer.
-const postAll = async (guild: Guild, queue: Change[]) => {
-  while (queue.length > 0 && queues.get(guild.id) === queue) {
-    const [next] = queue;
+const postAll = async (guild: Guild, queue: Queue) => {
+  while (queues.get(guild.id) === queue) {
+    const [next] = queue.changes;
+
+    if (next === undefined) {
+      queues.delete(guild.id);
+      return;
+    }
 
     try {
-      await postNext(guild, queue);
+      await postNext(guild, queue, next.sourceId);
     } catch (error) {
       logger.warn(`Failed to post in the message log of ${guild.id}:`, error);
       // Not tried again, so that it cannot block the others.
-      if (queue[0] === next) queue.shift();
+      queue.changes = queue.changes.filter((change) => change !== next);
     }
   }
-
-  if (queues.get(guild.id) === queue) queues.delete(guild.id);
 };
 
 const addChange = (guild: Guild, change: Change) => {
   const queue = queues.get(guild.id);
 
-  if (queue !== undefined) {
-    queue.push(change);
+  if (queue === undefined) {
+    const newQueue = { changes: [change], dropped: 0 };
+    queues.set(guild.id, newQueue);
+    void postAll(guild, newQueue);
     return;
   }
 
-  const newQueue = [change];
-  queues.set(guild.id, newQueue);
-  void postAll(guild, newQueue);
+  queue.changes.push(change);
+
+  if (queue.changes.length <= MAX_WAITING_CHANGES) return;
+
+  // Edits first, so that they cannot be used to hide a deletion.
+  const edit = queue.changes.findIndex(({ isEdit }) => isEdit);
+
+  queue.changes.splice(Math.max(edit, 0), 1);
+  queue.dropped++;
 };
 
 // Messages that were not remembered are left out, as there is nothing to show:
@@ -297,15 +324,17 @@ export const logEdit = (message: Message | PartialMessage) => {
 
   memory.add(guild.id, after);
 
-  const fileText = `Edited: ${describeForFile(before)}\nAfter:\n${after.text}`;
+  const fileText = `Edited: ${describeForFile(before)}\nAfter:\n${prefixLines(after.text)}`;
 
   addChange(guild, {
     fileText,
-    post: makePost(
-      `✏️ ${describeAuthor(before)} edited a [message](${message.url}) in <#${before.channelId}>`,
-      `**Before**\n${quote(before.text)}\n**After**\n${quote(after.text)}`,
-      fileText,
-    ),
+    isEdit: true,
+    makePost: () =>
+      buildPost(
+        `✏️ ${describeAuthor(before)} edited a [message](${message.url}) in <#${before.channelId}>`,
+        `**Before**\n${quote(before.text)}\n**After**\n${quote(after.text)}`,
+        fileText,
+      ),
     sourceId: before.sourceId,
   });
 };
@@ -321,11 +350,13 @@ export const logDeletion = (guild: Guild, messageId: string) => {
 
   addChange(guild, {
     fileText,
-    post: makePost(
-      `🗑️ A message of ${describeAuthor(message)} in <#${message.channelId}> was deleted`,
-      quote(message.text),
-      fileText,
-    ),
+    isEdit: false,
+    makePost: () =>
+      buildPost(
+        `🗑️ A message of ${describeAuthor(message)} in <#${message.channelId}> was deleted`,
+        quote(message.text),
+        fileText,
+      ),
     sourceId: message.sourceId,
   });
 };
@@ -355,10 +386,11 @@ export const logBulkDeletion = (
 
   addChange(guild, {
     fileText,
-    post: {
+    isEdit: false,
+    makePost: () => ({
       content: `🗑️ ${messageIds.length} messages in <#${channelId}> were deleted at once${note}`,
       files: [makeFile(fileText)],
-    },
+    }),
     sourceId: first.sourceId,
   });
 };

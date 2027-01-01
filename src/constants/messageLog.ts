@@ -9,5 +9,7 @@ export const MAX_LOGGED_MESSAGES = 20_000;
 // When more changes than this wait to be posted, they are posted together as
 // one file, as Discord only takes about one message per second in a channel.
 export const MAX_SINGLE_POSTS = 5;
+// Of each server. More than these are counted instead, edits first.
+export const MAX_WAITING_CHANGES = 1_000;
 // Discord refuses files over 10 MB.
 export const MAX_MESSAGE_LOG_FILE_SIZE = 8 * 1_024 * 1_024;
