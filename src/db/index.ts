@@ -22,13 +22,16 @@ const client = new DatabaseSync(databasePath);
 export const db = drizzle({ client });
 
 try {
-  const { length } = readMigrationFiles({ migrationsFolder });
+  const names = readMigrationFiles({ migrationsFolder }).map(
+    ({ name }) => name,
+  );
 
-  if (makeUpdateBackup(client, backupDirectory, length)) {
+  if (makeUpdateBackup(client, backupDirectory, names)) {
     logger.info('Backed up the database before updating it');
   }
 } catch (error) {
-  // Failed migrations are rolled back, so this is no reason to stay offline.
+  // Updates anyway, as the bot would stay offline otherwise. Migrations that
+  // fail are rolled back, and there is usually a backup of the day before.
   logger.error('Failed to back up the database before updating it:', error);
 }
 

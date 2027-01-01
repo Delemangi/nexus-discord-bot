@@ -13,7 +13,7 @@ The database is created in `data/` and migrated automatically on startup.
 
 ### Backups
 
-The database is backed up to `data/backups/` every day, and before an update changes its structure. Backups are deleted after 7 days. They are on the same disk as the database, so copy the folder somewhere else too if you want to survive losing that disk.
+The database is backed up to `data/backups/` every day, and before an update changes its structure. If that fails, for example because the disk is full, it is logged and the bot updates anyway. Backups are deleted after 7 days, except for the newest one. They are on the same disk as the database, so copy the folder somewhere else too if you want to survive losing that disk.
 
 To restore one:
 
@@ -21,6 +21,8 @@ To restore one:
 2. Move `data/nexus.db`, and `data/nexus.db-journal` if there is one, somewhere else
 3. Copy the backup to `data/nexus.db`
 4. Start the bot
+
+If you restore a backup because an update went wrong, first set the image in `compose.prod.yaml` to the version from before that update, such as `ghcr.io/delemangi/nexus-discord-bot:sha-b71120a` for commit `b71120a`. Otherwise the same update is made again when the bot starts.
 
 Everything since the backup is undone: reminders that were sent since then are sent again, and data that people deleted with `/my-data delete` is back.
 

@@ -14,6 +14,7 @@ const setUp = (context: TestContext) => {
   const directory = mkdtempSync(join(tmpdir(), 'nexus-backup-'));
   const client = new DatabaseSync(':memory:');
 
+  context.mock.timers.enable({ apis: ['Date'], now: NOW });
   client.exec("CREATE TABLE notes (text); INSERT INTO notes VALUES ('first')");
   context.after(() => {
     client.close();
@@ -35,9 +36,9 @@ const readNotes = (directory: string, name: string) => {
 test('makes one backup a day that can be opened', (context) => {
   const { client, directory } = setUp(context);
 
-  assert.equal(makeDailyBackup(client, directory, NOW), true);
+  assert.equal(makeDailyBackup(client, directory), true);
   client.exec("INSERT INTO notes VALUES ('second')");
-  assert.equal(makeDailyBackup(client, directory, NOW), false);
+  assert.equal(makeDailyBackup(client, directory), false);
 
   assert.deepEqual(readdirSync(directory), ['nexus-2027-01-10.db']);
   assert.deepEqual(readNotes(directory, 'nexus-2027-01-10.db'), ['first']);
@@ -57,7 +58,7 @@ test('deletes backups after 7 days, and no other files', (context) => {
     writeFileSync(join(directory, name), '');
   }
 
-  makeDailyBackup(client, directory, NOW);
+  makeDailyBackup(client, directory);
 
   assert.deepEqual(
     new Set(readdirSync(directory)),
@@ -65,13 +66,16 @@ test('deletes backups after 7 days, and no other files', (context) => {
   );
 });
 
-test('keeps old backups when a new one cannot be made', (context) => {
+test('keeps only the newest old backup when new ones cannot be made', (context) => {
   const { client, directory } = setUp(context);
 
-  writeFileSync(join(directory, 'nexus-2027-01-01.db'), '');
+  for (const name of ['nexus-2026-12-31.db', 'nexus-2027-01-01.db']) {
+    writeFileSync(join(directory, name), '');
+  }
+
   client.exec('BEGIN');
 
-  assert.throws(() => makeDailyBackup(client, directory, NOW));
+  assert.throws(() => makeDailyBackup(client, directory));
   assert.deepEqual(readdirSync(directory), ['nexus-2027-01-01.db']);
 });
 
@@ -80,7 +84,7 @@ test('replaces a backup that was interrupted', (context) => {
 
   writeFileSync(join(directory, 'unfinished.db'), 'half a backup');
 
-  makeDailyBackup(client, directory, NOW);
+  makeDailyBackup(client, directory);
 
   assert.deepEqual(readdirSync(directory), ['nexus-2027-01-10.db']);
 });
@@ -88,20 +92,23 @@ test('replaces a backup that was interrupted', (context) => {
 test('makes a backup before an update only if there is something to migrate', (context) => {
   const { client, directory } = setUp(context);
 
-  context.mock.timers.enable({ apis: ['Date'], now: NOW });
-  assert.equal(makeUpdateBackup(client, directory, 2), false);
+  assert.equal(makeUpdateBackup(client, directory, ['one', 'two']), false);
 
   client.exec(
-    'CREATE TABLE __drizzle_migrations (id); INSERT INTO __drizzle_migrations VALUES (1)',
+    "CREATE TABLE __drizzle_migrations (name); INSERT INTO __drizzle_migrations VALUES ('one')",
   );
-  assert.equal(makeUpdateBackup(client, directory, 1), false);
+  assert.equal(makeUpdateBackup(client, directory, ['one']), false);
   assert.deepEqual(readdirSync(directory), []);
 
-  assert.equal(makeUpdateBackup(client, directory, 2), true);
+  // One that was replaced by another, so that there are as many.
+  assert.equal(makeUpdateBackup(client, directory, ['two']), true);
+  rmSync(join(directory, 'nexus-2027-01-10-before-update-1.db'));
+
+  assert.equal(makeUpdateBackup(client, directory, ['one', 'two']), true);
 
   // Again, as when the migration fails and the bot restarts.
   client.exec("UPDATE notes SET text = 'newer'");
-  assert.equal(makeUpdateBackup(client, directory, 2), true);
+  assert.equal(makeUpdateBackup(client, directory, ['one', 'two']), true);
 
   const name = 'nexus-2027-01-10-before-update-2.db';
 
