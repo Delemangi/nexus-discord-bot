@@ -62,6 +62,8 @@ export const guildConfig = sqliteTable('guild_config', {
   updatedAt: integer('updated_at', { mode: 'timestamp' })
     .notNull()
     .$defaultFn(() => new Date()),
+  // The voice channel that gives people their own; null for none.
+  voiceHubChannelId: text('voice_hub_channel_id'),
 });
 
 export type GuildConfig = typeof guildConfig.$inferSelect;
@@ -186,6 +188,27 @@ export const moderationActions = sqliteTable(
 
 export type ModerationAction = typeof moderationActions.$inferSelect;
 export type NewModerationAction = typeof moderationActions.$inferInsert;
+
+// Voice channels that the bot made for someone, deleted once they are empty.
+export const temporaryVoiceChannels = sqliteTable(
+  'temporary_voice_channels',
+  {
+    channelId: text('channel_id').primaryKey(),
+    createdAt: integer('created_at', { mode: 'timestamp' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+    guildId: text('guild_id').notNull(),
+    ownerId: text('owner_id').notNull(),
+  },
+  (table) => [
+    index('temporary_voice_channels_guild_owner').on(
+      table.guildId,
+      table.ownerId,
+    ),
+  ],
+);
+
+export type TemporaryVoiceChannel = typeof temporaryVoiceChannels.$inferSelect;
 
 // Channels (and their threads) whose messages never go on the starboard.
 export const starboardIgnoredChannels = sqliteTable(
