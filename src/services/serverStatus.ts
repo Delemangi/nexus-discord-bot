@@ -71,6 +71,10 @@ export const describeStarboard = (guild: Guild) => {
 
   const missing = getMissingStarboardPermissions(guild, channelId);
 
+  if (missing.length === 1 && missing[0] === 'EmbedLinks') {
+    return `⚠️ Starred messages are posted in <#${channelId}>, except ones of bots with embeds: I need the EmbedLinks permission there.`;
+  }
+
   return missing.length > 0
     ? `❌ I cannot post starred messages: I need these permissions in <#${channelId}>: ${missing.join(', ')}.`
     : `✅ Starred messages are posted in <#${channelId}>.`;

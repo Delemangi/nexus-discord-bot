@@ -113,6 +113,20 @@ test('lists missing permissions', async () => {
   assert.ok(reply.length <= MAX_MESSAGE_LENGTH);
 });
 
+test('says what still works without Embed Links', async () => {
+  db.insert(guildConfig)
+    .values({ guildId: 'g', starboardChannelId: 'stars' })
+    .run();
+
+  const reply = await runSetup(
+    ['ViewChannel', 'SendMessages', 'AttachFiles', 'ReadMessageHistory'],
+    ['stars'],
+  );
+
+  assert.ok(reply.includes('except ones of bots with embeds'));
+  assert.ok(!reply.includes('cannot post starred messages'));
+});
+
 test('finds a deleted starboard emoji', async () => {
   db.insert(guildConfig)
     .values({
