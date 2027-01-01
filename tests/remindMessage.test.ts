@@ -1,4 +1,4 @@
-import { PermissionFlagsBits } from 'discord.js';
+import { ContextMenuCommandBuilder, PermissionFlagsBits } from 'discord.js';
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 
@@ -15,7 +15,7 @@ requireTestDatabase();
 
 const SUGGESTION = /"value":"(?<value>[^"]*)"/u;
 const IN_CHANNEL = /^✅ I'll remind you/u;
-const IN_DM = /^✅ I'll send you a DM[\s\S]*accept DMs/u;
+const IN_DM = /^✅ You can't write in this channel/u;
 const NOT_UNDERSTOOD = /^❌ I couldn't understand/u;
 
 const call = async (method: unknown, self: object, ...values: unknown[]) => {
@@ -44,7 +44,11 @@ const getSuggestion = async (content: string) => {
   return match?.groups?.['value'];
 };
 
-const submit = async (values: object, permissions: bigint[], when: string) => {
+const submit = async (
+  values: object,
+  permissions: bigint[],
+  when = 'in 2 hours',
+) => {
   const replies: string[] = [];
 
   await call(
@@ -72,7 +76,8 @@ const submit = async (values: object, permissions: bigint[], when: string) => {
   return replies[0] ?? '';
 };
 
-const { SendMessages, SendMessagesInThreads } = PermissionFlagsBits;
+const { ManageThreads, SendMessages, SendMessagesInThreads } =
+  PermissionFlagsBits;
 
 beforeEach(() => {
   db.delete(reminders).run();
@@ -88,7 +93,7 @@ test('suggests the text of the message', async () => {
 });
 
 test('creates a reminder with a link in the channel', async () => {
-  assert.match(await submit({}, [SendMessages], 'in 2 hours'), IN_CHANNEL);
+  assert.match(await submit({}, [SendMessages]), IN_CHANNEL);
 
   const [reminder] = db.select().from(reminders).all();
   assert.equal(reminder?.message, 'Reply https://discord.com/channels/1/2/3');
@@ -96,15 +101,57 @@ test('creates a reminder with a link in the channel', async () => {
   assert.equal(reminder.channelId, '2');
 });
 
+test('does not post in threads where the person cannot write', async () => {
+  const permissions = [SendMessages, SendMessagesInThreads];
+  const locked = { channel: { isThread: () => true, locked: true } };
+  // Archived threads are not cached.
+  const uncached = {
+    channel: null,
+    client: {
+      channels: { fetch: () => Promise.resolve({ isThread: () => true }) },
+    },
+  };
+  const hidden = {
+    channel: null,
+    client: { channels: { fetch: () => Promise.reject(new Error('hidden')) } },
+  };
+
+  assert.match(await submit(locked, permissions), IN_DM);
+  assert.match(
+    await submit(locked, [...permissions, ManageThreads]),
+    IN_CHANNEL,
+  );
+  assert.match(await submit(uncached, [SendMessages]), IN_DM);
+  assert.match(await submit(uncached, permissions), IN_CHANNEL);
+  assert.match(await submit(hidden, permissions), IN_DM);
+});
+
+test('shows its name in the menu as written', async () => {
+  const names: string[] = [];
+
+  await call(
+    Reflect.get(RemindMessageCommand.prototype, 'registerApplicationCommands'),
+    { name: 'remind me about this' },
+    {
+      registerContextMenuCommand: (
+        build: (builder: ContextMenuCommandBuilder) => {
+          toJSON: () => { name: string };
+        },
+      ) => {
+        names.push(build(new ContextMenuCommandBuilder()).toJSON().name);
+      },
+    },
+  );
+
+  assert.deepEqual(names, ['Remind me about this']);
+});
+
 test('sends a DM to people who cannot write in the channel', async () => {
   const thread = { channel: { isThread: () => true } };
 
-  assert.match(await submit({}, [], 'in 2 hours'), IN_DM);
-  assert.match(await submit(thread, [SendMessages], 'in 2 hours'), IN_DM);
-  assert.match(
-    await submit(thread, [SendMessagesInThreads], 'in 2 hours'),
-    IN_CHANNEL,
-  );
+  assert.match(await submit({}, []), IN_DM);
+  assert.match(await submit(thread, [SendMessages]), IN_DM);
+  assert.match(await submit(thread, [SendMessagesInThreads]), IN_CHANNEL);
   assert.deepEqual(
     db
       .select()

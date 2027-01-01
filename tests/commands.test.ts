@@ -49,8 +49,10 @@ test('limits how many reminders a user can have', async () => {
     db.insert(reminders).values(reminder).run();
   }
   const interaction = {
+    channel: { isThread: () => false },
     channelId: 'c',
     guildId: 'g',
+    memberPermissions: { has: () => true },
     options: {
       getString: (name: string) =>
         ({ message: 'hello', when: 'in 2 hours' })[name] ?? null,

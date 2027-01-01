@@ -116,12 +116,9 @@ export class ReminderCommand extends Subcommand {
   }
 
   async chatInputCreate(interaction: Subcommand.ChatInputCommandInteraction) {
-    const { content } = createReminder({
-      channelId: interaction.channelId,
-      guildId: interaction.guildId,
+    const content = await createReminder(interaction, {
       message: interaction.options.getString('message', true),
       recurrence: getRecurrence(interaction.options.getString('repeat')),
-      userId: interaction.user.id,
       when: interaction.options.getString('when', true),
     });
 

@@ -6,7 +6,6 @@ import {
   MessageFlags,
   messageLink,
   type ModalSubmitInteraction,
-  PermissionFlagsBits,
 } from 'discord.js';
 
 import {
@@ -14,15 +13,6 @@ import {
   REMIND_MESSAGE_INPUT,
 } from '@/constants/reminder.js';
 import { createReminder } from '@/services/reminderCreate.js';
-
-// Whether the user may write in the channel, so that a reminder there does not
-// let them post in, for example, an announcement channel.
-const canWrite = ({ channel, memberPermissions }: ModalSubmitInteraction) =>
-  memberPermissions?.has(
-    channel?.isThread() === true
-      ? PermissionFlagsBits.SendMessagesInThreads
-      : PermissionFlagsBits.SendMessages,
-  ) === true;
 
 export class RemindMessageModalHandler extends InteractionHandler {
   constructor(
@@ -47,7 +37,7 @@ export class RemindMessageModalHandler extends InteractionHandler {
     interaction: ModalSubmitInteraction,
     { messageId }: InteractionHandler.ParseResult<this>,
   ) {
-    const { channelId, fields, guildId, user } = interaction;
+    const { channelId, fields, guildId } = interaction;
 
     if (channelId === null) return;
 
@@ -56,24 +46,11 @@ export class RemindMessageModalHandler extends InteractionHandler {
       guildId === null
         ? messageLink(channelId, messageId)
         : messageLink(channelId, messageId, guildId);
-    const isSentInServer = guildId !== null && canWrite(interaction);
-
-    const { content, isCreated } = createReminder({
-      channelId,
-      guildId: isSentInServer ? guildId : null,
-      ...(!isSentInServer && { intro: "I'll send you a DM" }),
+    const content = await createReminder(interaction, {
       message: `${text} ${link}`.trim(),
-      userId: user.id,
       when: fields.getTextInputValue(REMIND_MESSAGE_INPUT.When),
     });
-    const note =
-      isCreated && guildId !== null && !isSentInServer
-        ? '\n-# You cannot write in this channel, so make sure that you accept DMs from this server.'
-        : '';
 
-    await interaction.reply({
-      content: `${content}${note}`,
-      flags: [MessageFlags.Ephemeral],
-    });
+    await interaction.reply({ content, flags: [MessageFlags.Ephemeral] });
   }
 }

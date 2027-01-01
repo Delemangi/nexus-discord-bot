@@ -23,7 +23,6 @@ export class RemindMessageCommand extends Command {
     super(context, {
       ...options,
       description: 'Get a reminder about a message',
-      // The framework finds the command by the name that Discord shows.
       name: REMIND_MESSAGE_COMMAND,
     });
   }
@@ -43,7 +42,10 @@ export class RemindMessageCommand extends Command {
 
   override registerApplicationCommands(registry: Command.Registry) {
     registry.registerContextMenuCommand((builder) =>
-      builder.setName(this.name).setType(ApplicationCommandType.Message),
+      // Not this.name, which the framework changes to lowercase.
+      builder
+        .setName(REMIND_MESSAGE_COMMAND)
+        .setType(ApplicationCommandType.Message),
     );
   }
 }

@@ -1,4 +1,4 @@
-import { time, TimestampStyles } from 'discord.js';
+import { type BaseInteraction, time, TimestampStyles } from 'discord.js';
 import { eq } from 'drizzle-orm';
 
 import { MAX_MESSAGE_LENGTH } from '@/constants/discord.js';
@@ -10,6 +10,8 @@ import {
 import { db } from '@/db/index.js';
 import { type Reminder, reminders } from '@/db/schema.js';
 import { getUserTimeZone } from '@/services/userSettings.js';
+import { canWrite } from '@/utils/channels.js';
+import { GENERIC_ERROR } from '@/utils/errors.js';
 import { truncateText } from '@/utils/messages.js';
 import { hasClockTime, parseReminderTime } from '@/utils/timezone.js';
 
@@ -69,53 +71,55 @@ export const buildConfirmation = (
 
 // Saves a new reminder, unless the time makes no sense or the user has too many.
 // Returns what to tell the user either way.
-export const createReminder = ({
-  channelId,
-  guildId,
-  intro = "I'll remind you",
-  message,
-  recurrence,
-  userId,
-  when,
-}: {
-  channelId: string;
-  // Null to send it in a DM.
-  guildId: null | string;
-  intro?: string;
-  message: string;
-  recurrence?: ReminderRecurrence | undefined;
-  userId: string;
-  when: string;
-}): { content: string; isCreated: boolean } => {
-  const timeZone = getUserTimeZone(userId);
+export const createReminder = async (
+  interaction: BaseInteraction,
+  {
+    message,
+    recurrence,
+    when,
+  }: {
+    message: string;
+    recurrence?: ReminderRecurrence | undefined;
+    when: string;
+  },
+) => {
+  const { channelId, guildId, user } = interaction;
+
+  if (channelId === null) return GENERIC_ERROR;
+
+  const timeZone = getUserTimeZone(user.id);
   const { date, error } = readWhen(when, timeZone);
 
-  if (date === undefined) return { content: error, isCreated: false };
+  if (date === undefined) return error;
 
-  if (getUserReminders(userId).length >= MAX_REMINDERS_PER_USER) {
-    return {
-      content: `❌ You can have at most ${MAX_REMINDERS_PER_USER} reminders. Delete one with \`/reminder delete\` first.`,
-      isCreated: false,
-    };
+  // Reminders must not let people post where they cannot write themselves.
+  const isMovedToDm = guildId !== null && !(await canWrite(interaction));
+
+  if (getUserReminders(user.id).length >= MAX_REMINDERS_PER_USER) {
+    return `❌ You can have at most ${MAX_REMINDERS_PER_USER} reminders. Delete one with \`/reminder delete\` first.`;
   }
 
   const reminder = db
     .insert(reminders)
     .values({
       channelId,
-      guildId,
+      // Reminders without a server are sent in a DM.
+      guildId: isMovedToDm ? null : guildId,
       message,
       recurrence: recurrence ?? null,
       recurrenceAnchor: recurrence === undefined ? null : date,
       remindAt: date,
       timezone: timeZone ?? null,
-      userId,
+      userId: user.id,
     })
     .returning()
     .get();
 
-  return {
-    content: buildConfirmation(reminder, { intro, timeZone, when }),
-    isCreated: true,
-  };
+  return buildConfirmation(reminder, {
+    intro: isMovedToDm
+      ? "You can't write in this channel, so make sure you accept DMs from this server. I'll send you one"
+      : "I'll remind you",
+    timeZone,
+    when,
+  });
 };

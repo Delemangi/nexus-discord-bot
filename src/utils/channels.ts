@@ -1,4 +1,5 @@
 import {
+  type BaseInteraction,
   ChannelType,
   DiscordAPIError,
   type Guild,
@@ -10,7 +11,13 @@ import {
   type Role,
 } from 'discord.js';
 
-const { Administrator, ViewChannel } = PermissionFlagsBits;
+const {
+  Administrator,
+  ManageThreads,
+  SendMessages,
+  SendMessagesInThreads,
+  ViewChannel,
+} = PermissionFlagsBits;
 
 // Whether a member with exactly these roles, besides @everyone, can see the
 // channel. Follows Discord's order: server permissions, then the @everyone
@@ -55,6 +62,32 @@ export const fetchMember = async (guild: Guild, userId: string) => {
     }
 
     throw error;
+  }
+};
+
+// Whether the user of an interaction may write in the channel it was used in.
+export const canWrite = async ({
+  channel: cachedChannel,
+  channelId,
+  client,
+  memberPermissions,
+}: Pick<
+  BaseInteraction,
+  'channel' | 'channelId' | 'client' | 'memberPermissions'
+>) => {
+  if (channelId === null || memberPermissions === null) return false;
+
+  try {
+    // Archived threads are not cached.
+    const channel = cachedChannel ?? (await client.channels.fetch(channelId));
+
+    return channel?.isThread() === true
+      ? memberPermissions.has(SendMessagesInThreads) &&
+          (channel.locked !== true || memberPermissions.has(ManageThreads))
+      : channel !== null && memberPermissions.has(SendMessages);
+  } catch {
+    // The bot cannot see the channel, so it could not post there either.
+    return false;
   }
 };
 
