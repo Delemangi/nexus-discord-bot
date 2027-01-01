@@ -1,9 +1,11 @@
-import { eq } from 'drizzle-orm';
+import { OverwriteType } from 'discord.js';
+import { and, eq } from 'drizzle-orm';
 
 import { MODERATION_TYPE } from '@/constants/moderation.js';
 import { db } from '@/db/index.js';
 import {
   deliveredReminders,
+  lockdownOverwrites,
   lockdownSessions,
   moderationActions,
   reminders,
@@ -13,12 +15,23 @@ import {
 } from '@/db/schema.js';
 
 // What is stored about someone, for them to read. Other people are left out, and
-// so are reasons that they were not told.
+// so are the reasons of anything but warnings, which were not written for them.
 export const exportUserData = (userId: string) => ({
   deliveredReminders: db
     .select()
     .from(deliveredReminders)
     .where(eq(deliveredReminders.userId, userId))
+    .all(),
+  // Their own permissions in channels, which the end of a lockdown restores.
+  lockdownPermissions: db
+    .select()
+    .from(lockdownOverwrites)
+    .where(
+      and(
+        eq(lockdownOverwrites.overwriteType, OverwriteType.Member),
+        eq(lockdownOverwrites.overwriteId, userId),
+      ),
+    )
     .all(),
   lockdowns: db
     .select({

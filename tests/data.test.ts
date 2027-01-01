@@ -222,6 +222,19 @@ test('exports only what someone may know about themselves', () => {
     })
     .run();
 
+  db.insert(schema.lockdownOverwrites)
+    .values(
+      ['ana', 'ben'].map((overwriteId) => ({
+        allow: '1',
+        channelId: 'c',
+        deny: '0',
+        guildId: 'g1',
+        overwriteId,
+        overwriteType: OverwriteType.Member,
+      })),
+    )
+    .run();
+
   const data = exportUserData('ana');
   const text = JSON.stringify(data);
 
@@ -232,6 +245,7 @@ test('exports only what someone may know about themselves', () => {
   assert.equal(data.moderationActions.length, 2);
   assert.equal(data.moderationActionsTaken.length, 1);
   assert.equal(data.lockdowns.length, 1);
+  assert.equal(data.lockdownPermissions.length, 1);
   assert.equal(data.temporaryVoiceChannels.length, 1);
   assert.ok(text.includes('spam'));
   for (const hidden of ['secret', 'mod"', 'g2', 'ben']) {
