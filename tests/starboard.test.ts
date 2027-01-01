@@ -483,7 +483,7 @@ test('assigns posts without a recorded channel to a newly set starboard', async 
     ])
     .run();
   const interaction = {
-    guild: null,
+    guild: { channels: { cache: new Map() }, members: { me: null } },
     guildId: 'g',
     options: { getChannel: () => ({ id: 'new' }) },
     reply: () => Promise.resolve(),

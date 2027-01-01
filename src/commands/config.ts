@@ -2,7 +2,6 @@ import { CommandOptionsRunTypeEnum } from '@sapphire/framework';
 import { Subcommand } from '@sapphire/plugin-subcommands';
 import {
   ChannelType,
-  type Guild,
   InteractionContextType,
   MessageFlags,
   PermissionFlagsBits,
@@ -20,83 +19,17 @@ import {
   starboardMessages,
 } from '@/db/schema.js';
 import {
-  getMissingVoicePermissions,
-  getTemporaryChannel,
-  getVoiceHubId,
-} from '@/services/temporaryVoice.js';
+  describeModlog,
+  describeStarboard,
+  describeVoiceHub,
+  getAuditLogNote,
+  getMissingModlogPermissions,
+  getMissingStarboardPermissions,
+  getVoiceHubProblem,
+} from '@/services/serverStatus.js';
+import { getTemporaryChannel } from '@/services/temporaryVoice.js';
 import { getCustomEmojiId, isEmoji } from '@/utils/emoji.js';
 import { truncateText } from '@/utils/messages.js';
-
-const STARBOARD_PERMISSIONS = [
-  PermissionFlagsBits.ViewChannel,
-  PermissionFlagsBits.SendMessages,
-  PermissionFlagsBits.AttachFiles,
-  PermissionFlagsBits.ReadMessageHistory,
-];
-
-const MODLOG_PERMISSIONS = [
-  PermissionFlagsBits.ViewChannel,
-  PermissionFlagsBits.SendMessages,
-];
-
-const NO_AUDIT_LOG_NOTE =
-  '\n⚠️ I need the View Audit Log permission to record bans, kicks and timeouts. Until then, only warnings are recorded.';
-
-const getMissingModlogPermissions = (guild: Guild, channelId: string) => {
-  const channel = guild.channels.cache.get(channelId);
-  const { me } = guild.members;
-
-  return channel === undefined || me === null
-    ? []
-    : channel.permissionsFor(me).missing(MODLOG_PERMISSIONS);
-};
-
-const describeModlog = (guild: Guild, channelId: null | string | undefined) => {
-  if (channelId === null || channelId === undefined) {
-    return '❌ Moderation actions are not posted anywhere. Use `/config modlog channel` to set a channel.';
-  }
-
-  if (!guild.channels.cache.has(channelId)) {
-    return '❌ The channel for moderation actions was deleted. Use `/config modlog channel` to set another.';
-  }
-
-  const missing = getMissingModlogPermissions(guild, channelId);
-
-  return missing.length > 0
-    ? `❌ I cannot post moderation actions: I need these permissions in <#${channelId}>: ${missing.join(', ')}.`
-    : `✅ Moderation actions are posted in <#${channelId}>.`;
-};
-
-const getVoiceHubProblem = (guild: Guild, channelId: string) => {
-  const hub = guild.channels.cache.get(channelId);
-  const missing =
-    hub?.type === ChannelType.GuildVoice ? getMissingVoicePermissions(hub) : [];
-
-  return missing.length > 0
-    ? `❌ I cannot make channels like <#${channelId}>. I need these permissions in this server, and in that channel and its category: ${missing.join(', ')}.`
-    : undefined;
-};
-
-const describeVoiceHub = (guild: Guild, channelId: string | undefined) => {
-  if (channelId === undefined) {
-    return '❌ Temporary voice channels are off. Use `/config temporary-voice channel` to choose the channel that people join to get their own.';
-  }
-
-  if (!guild.channels.cache.has(channelId)) {
-    return '❌ The channel that people join was deleted. Use `/config temporary-voice channel` to set another.';
-  }
-
-  return (
-    getVoiceHubProblem(guild, channelId) ??
-    `✅ People who join <#${channelId}> get their own voice channel, except during a lockdown.`
-  );
-};
-
-// A note for servers where the bot only knows about warnings.
-const getAuditLogNote = (guild: Guild) =>
-  guild.members.me?.permissions.has(PermissionFlagsBits.ViewAuditLog) === false
-    ? NO_AUDIT_LOG_NOTE
-    : '';
 
 const configureChannelOption = (option: SlashCommandChannelOption) =>
   option
@@ -228,14 +161,8 @@ export class ConfigCommand extends Subcommand {
     const { guild } = interaction;
     if (!guild) return;
 
-    const channelId = db
-      .select({ channelId: guildConfig.modlogChannelId })
-      .from(guildConfig)
-      .where(eq(guildConfig.guildId, guild.id))
-      .get()?.channelId;
-
     await interaction.reply({
-      content: `📋 **Moderation Log**\n\n${describeModlog(guild, channelId)}${getAuditLogNote(guild)}`,
+      content: `📋 **Moderation Log**\n\n${describeModlog(guild)}`,
       flags: [MessageFlags.Ephemeral],
     });
   }
@@ -244,14 +171,10 @@ export class ConfigCommand extends Subcommand {
     interaction: Subcommand.ChatInputCommandInteraction,
   ) {
     const channel = interaction.options.getChannel('channel', true);
-    const { guildId } = interaction;
-    if (!guildId) return;
+    const { guild, guildId } = interaction;
+    if (!guild || !guildId) return;
 
-    const me = interaction.guild?.members.me;
-    const missing =
-      me === null || me === undefined || !('permissionsFor' in channel)
-        ? []
-        : channel.permissionsFor(me).missing(STARBOARD_PERMISSIONS);
+    const missing = getMissingStarboardPermissions(guild, channel.id);
 
     if (missing.length > 0) {
       await interaction.reply({
@@ -376,8 +299,8 @@ export class ConfigCommand extends Subcommand {
   async chatInputStarboardStatus(
     interaction: Subcommand.ChatInputCommandInteraction,
   ) {
-    const { guildId } = interaction;
-    if (!guildId) return;
+    const { guild, guildId } = interaction;
+    if (!guild || !guildId) return;
 
     const config = db
       .select()
@@ -387,8 +310,7 @@ export class ConfigCommand extends Subcommand {
 
     if (!config?.starboardChannelId) {
       await interaction.reply({
-        content:
-          '📋 **Starboard Status**\n\n❌ Starboard is not configured.\n\nUse `/config starboard channel` to set it up.',
+        content: `📋 **Starboard Status**\n\n${describeStarboard(guild)}`,
         flags: [MessageFlags.Ephemeral],
       });
       return;
@@ -401,9 +323,7 @@ export class ConfigCommand extends Subcommand {
       .all()
       .map(({ channelId }) => channelId);
     // Forget ignored channels that have since been deleted.
-    const deletedIds = ignoredIds.filter(
-      (id) => interaction.guild?.channels.cache.has(id) === false,
-    );
+    const deletedIds = ignoredIds.filter((id) => !guild.channels.cache.has(id));
 
     if (deletedIds.length > 0) {
       db.delete(starboardIgnoredChannels)
@@ -421,8 +341,7 @@ export class ConfigCommand extends Subcommand {
       .map((id) => `<#${id}>`);
     const lines = [
       '📋 **Starboard Status**\n',
-      '✅ **Enabled**',
-      `📌 Channel: <#${config.starboardChannelId}>`,
+      describeStarboard(guild),
       `${config.starboardEmoji ?? STAR_EMOJI} Threshold: **${config.starboardThreshold ?? 3}**`,
       `🙈 Ignored: ${ignored.length > 0 ? ignored.join(', ') : 'none'}`,
     ];
@@ -546,7 +465,7 @@ export class ConfigCommand extends Subcommand {
     if (!guild) return;
 
     await interaction.reply({
-      content: `📋 **Temporary Voice Channels**\n\n${describeVoiceHub(guild, getVoiceHubId(guild.id))}`,
+      content: `📋 **Temporary Voice Channels**\n\n${describeVoiceHub(guild)}`,
       flags: [MessageFlags.Ephemeral],
     });
   }
