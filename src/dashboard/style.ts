@@ -45,6 +45,7 @@ button.quiet, .button.quiet { flex-shrink: 0; color: var(--text); background: tr
 button:hover, .button:hover { filter: brightness(1.1); }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 .actions { flex-wrap: wrap; }
+.feature { margin: 0.4rem 0 0; }
 .status { color: var(--soft); overflow-wrap: anywhere; }
 .status strong { color: var(--text); }
 .hint { font-size: 0.9rem; font-weight: 400; color: var(--soft); }

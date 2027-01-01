@@ -20,6 +20,7 @@ import { logger } from '@/logger/index.js';
 
 import { getAccess } from './access.js';
 import { FORMS, type Section, SECTIONS } from './forms.js';
+import { APPLE_TOUCH_ICON, OG_IMAGE } from './images.js';
 import { createLimiter } from './limiter.js';
 import {
   fetchVisitor,
@@ -47,7 +48,7 @@ type DashboardOptions = {
 };
 
 type Reply = {
-  body?: string;
+  body?: Buffer | string;
   headers?: OutgoingHttpHeaders;
   status: number;
 };
@@ -102,6 +103,12 @@ const redirect = (location: string, cookies: string[] = []): Reply => ({
 const showMessage = (status: number, title: string, text: string): Reply => ({
   body: renderPage({ content: renderMessage(title, text), title }).text,
   status,
+});
+
+const showFile = (body: Buffer | string, type: string): Reply => ({
+  body,
+  headers: { 'Cache-Control': 'public, max-age=3600', 'Content-Type': type },
+  status: 200,
 });
 
 const NOT_FOUND = () =>
@@ -184,6 +191,8 @@ class Dashboard {
     switch (url.pathname) {
       case '/':
         return this.showHome(request);
+      case '/apple-touch-icon.png':
+        return showFile(APPLE_TOUCH_ICON, 'image/png');
       case '/callback':
         return this.finishLogin(request, url);
       case '/health':
@@ -191,23 +200,11 @@ class Dashboard {
       case '/login':
         return this.startLogin();
       case '/logo.svg':
-        return {
-          body: LOGO,
-          headers: {
-            'Cache-Control': 'public, max-age=3600',
-            'Content-Type': 'image/svg+xml',
-          },
-          status: 200,
-        };
+        return showFile(LOGO, 'image/svg+xml');
+      case '/og-image.png':
+        return showFile(OG_IMAGE, 'image/png');
       case '/style.css':
-        return {
-          body: STYLE,
-          headers: {
-            'Cache-Control': 'public, max-age=3600',
-            'Content-Type': 'text/css; charset=utf-8',
-          },
-          status: 200,
-        };
+        return showFile(STYLE, 'text/css; charset=utf-8');
       default:
         return this.showServer(request, url);
     }
@@ -310,17 +307,19 @@ class Dashboard {
       .filter((guild) => guild !== undefined)
       .filter(({ available }) => available);
 
-    return {
-      body: renderPage({
-        content:
-          session === undefined
-            ? renderHome(this.inviteUrl)
-            : renderServers(guilds, this.inviteUrl),
-        title: session === undefined ? 'Set up your server' : 'Your servers',
-        visitor: session,
-      }).text,
-      status: 200,
-    };
+    const page =
+      session === undefined
+        ? renderPage({
+            content: renderHome(this.inviteUrl),
+            homeUrl: this.options.url,
+          })
+        : renderPage({
+            content: renderServers(guilds, this.inviteUrl),
+            title: 'Your servers',
+            visitor: session,
+          });
+
+    return { body: page.text, status: 200 };
   }
 
   private async showServer(

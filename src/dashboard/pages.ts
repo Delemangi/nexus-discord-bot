@@ -20,16 +20,103 @@ import type { Section } from './forms.js';
 import type { Visitor } from './sessions.js';
 
 import { type Access, getVisibleChannels } from './access.js';
-import { type Html, html } from './html.js';
+import { Html, html } from './html.js';
 
 const REPOSITORY = 'https://github.com/Delemangi/nexling-discord-bot';
 
 // The Discord formatting that messages of the bot use.
 const FORMATTING = /<#(?<channelId>\d+)>|`(?<code>[^`]+)`|\n(?:-# )?/gu;
 
-type Page = { content: Html; title: string; visitor?: undefined | Visitor };
+const NAME = 'Nexling';
+const HOME_TITLE = 'Nexling: a Discord bot for moderation and reminders';
+const DESCRIPTION =
+  'Nexling is a free, open source Discord bot with a moderation log, lockdowns, reminders, a starboard and temporary voice channels. Set it up on a website.';
 
-export const renderPage = ({ content, title, visitor }: Page) =>
+// What the page is about, for search engines. Browsers do not run it.
+const renderStructuredData = (url: string) => {
+  const data = JSON.stringify({
+    '@context': 'https://schema.org',
+    '@graph': [
+      { '@type': 'WebSite', name: NAME, url: `${url}/` },
+      {
+        '@type': 'SoftwareApplication',
+        applicationCategory: 'UtilitiesApplication',
+        description: DESCRIPTION,
+        image: `${url}/og-image.png`,
+        name: NAME,
+        offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
+        operatingSystem: 'Discord',
+        sameAs: [REPOSITORY],
+        url: `${url}/`,
+      },
+    ],
+  }).replaceAll('<', String.raw`\u003c`);
+
+  // Not escaped like text, as browsers take what is in a script literally.
+  return new Html(`<script type="application/ld+json">${data}</script>`);
+};
+
+// For search engines, and for previews of links to the website.
+const renderHomeTags = (url: string) =>
+  html`<meta
+      name="description"
+      content="${DESCRIPTION}"
+    />
+    <link
+      rel="canonical"
+      href="${url}/"
+    />
+    <meta
+      property="og:type"
+      content="website"
+    />
+    <meta
+      property="og:site_name"
+      content="${NAME}"
+    />
+    <meta
+      property="og:title"
+      content="${HOME_TITLE}"
+    />
+    <meta
+      property="og:description"
+      content="${DESCRIPTION}"
+    />
+    <meta
+      property="og:url"
+      content="${url}/"
+    />
+    <meta
+      property="og:image"
+      content="${url}/og-image.png"
+    />
+    <meta
+      property="og:image:width"
+      content="1200"
+    />
+    <meta
+      property="og:image:height"
+      content="630"
+    />
+    <meta
+      property="og:image:alt"
+      content="The logo of Nexling, a green bird"
+    />
+    <meta
+      name="twitter:card"
+      content="summary_large_image"
+    />
+    ${renderStructuredData(url)}`;
+
+type Page = {
+  content: Html;
+  // The address of the website, only for the page that search engines may show.
+  homeUrl?: string | undefined;
+  title?: string;
+  visitor?: undefined | Visitor;
+};
+
+export const renderPage = ({ content, homeUrl, title, visitor }: Page) =>
   html`<!doctype html>
     <html lang="en">
       <head>
@@ -42,7 +129,25 @@ export const renderPage = ({ content, title, visitor }: Page) =>
           name="color-scheme"
           content="light dark"
         />
-        <title>${title} | Nexling</title>
+        <meta
+          name="theme-color"
+          content="#08211a"
+        />
+        <title>
+          ${title === undefined ? HOME_TITLE : `${title} | ${NAME}`}
+        </title>
+        ${
+          homeUrl === undefined
+            ? html`<meta
+                name="robots"
+                content="noindex"
+              />`
+            : renderHomeTags(homeUrl)
+        }
+        <link
+          rel="apple-touch-icon"
+          href="/apple-touch-icon.png"
+        />
         <link
           rel="icon"
           href="/logo.svg"
@@ -84,11 +189,34 @@ export const renderPage = ({ content, title, visitor }: Page) =>
       </body>
     </html>`;
 
+const FEATURES = [
+  {
+    text: 'Every warning, timeout, kick and ban is posted in a channel you choose, with who did it and why, also when a moderator did it without the bot.',
+    title: 'Moderation log',
+  },
+  {
+    text: 'Lock all channels of the server with one command when something goes wrong, except for the ones you choose. The permissions from before come back when it ends.',
+    title: 'Lockdowns',
+  },
+  {
+    text: 'Write when you want to be reminded in plain words, such as “in 2 hours”, in your own timezone. Reminders can repeat, and be snoozed.',
+    title: 'Reminders',
+  },
+  {
+    text: 'Messages that get enough stars are copied to their own channel, so that the best ones are not lost.',
+    title: 'Starboard',
+  },
+  {
+    text: 'Members who join a channel get a voice channel of their own. It is deleted when everyone has left.',
+    title: 'Temporary voice channels',
+  },
+];
+
 export const renderHome = (inviteUrl: string) =>
-  html`<h1>Set up Nexling in your server</h1>
+  html`<h1>A Discord bot that helps you run your server</h1>
     <p>
-      A starboard, a moderation log, temporary voice channels, lockdowns and
-      reminders. Log in to change the settings of servers you manage.
+      Nexling is free and open source. Add it to your server, then log in here
+      to change its settings.
     </p>
     <p class="actions">
       <a
@@ -101,7 +229,14 @@ export const renderHome = (inviteUrl: string) =>
         href="${inviteUrl}"
         >Add Nexling to a server</a
       >
-    </p>`;
+    </p>
+    ${FEATURES.map(
+      ({ text, title }) =>
+        html`<section>
+          <h2>${title}</h2>
+          <p class="feature">${text}</p>
+        </section>`,
+    )}`;
 
 export const renderServers = (guilds: Guild[], inviteUrl: string) =>
   html`<h1>Your servers</h1>
