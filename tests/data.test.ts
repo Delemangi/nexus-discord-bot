@@ -75,6 +75,9 @@ const addData = (guildId: string, userId = 'ana') => {
   db.insert(schema.temporaryVoiceChannels)
     .values({ ...common, ownerId: userId })
     .run();
+  db.insert(schema.tickets)
+    .values({ guildId, threadId: `t-${guildId}-${userId}`, userId })
+    .run();
 };
 
 const notInGuild = () =>
@@ -247,6 +250,7 @@ test('exports only what someone may know about themselves', () => {
   assert.equal(data.lockdowns.length, 1);
   assert.equal(data.lockdownPermissions.length, 1);
   assert.equal(data.temporaryVoiceChannels.length, 1);
+  assert.equal(data.tickets.length, 1);
   assert.ok(text.includes('spam'));
   for (const hidden of ['secret', 'mod"', 'g2', 'ben']) {
     assert.ok(!text.includes(hidden));

@@ -24,6 +24,7 @@ const runSetup = async (names: PermissionsString[], channelIds: string[]) => {
     emojis: { cache: new Map() },
     id: 'g',
     members: { me },
+    roles: { cache: new Map([['staff', { mentionable: true }]]) },
   };
 
   for (const id of channelIds) {
@@ -61,10 +62,10 @@ beforeEach(() => {
 test('says how to set up what is off', async () => {
   const reply = await runSetup(['Administrator'], []);
 
-  for (const command of ['starboard', 'modlog', 'temporary-voice']) {
+  for (const command of ['starboard', 'modlog', 'temporary-voice', 'tickets']) {
     assert.ok(reply.includes(`\`/config ${command} channel\``));
   }
-  assert.equal(count(reply, '❌'), 3);
+  assert.equal(count(reply, '❌'), 4);
   assert.equal(count(reply, '✅'), 1);
 });
 
@@ -72,17 +73,22 @@ test('confirms what works, and finds deleted channels', async () => {
   const channels = {
     modlogChannelId: 'log',
     starboardChannelId: 'stars',
+    ticketChannelId: 'help',
+    ticketRoleId: 'staff',
     voiceHubChannelId: 'hub',
   };
   db.insert(guildConfig)
     .values({ guildId: 'g', ...channels })
     .run();
 
-  const working = await runSetup(['Administrator'], ['log', 'stars', 'hub']);
-  assert.equal(count(working, '✅'), 4);
+  const working = await runSetup(
+    ['Administrator'],
+    ['log', 'stars', 'hub', 'help'],
+  );
+  assert.equal(count(working, '✅'), 5);
 
   const deleted = await runSetup(['Administrator'], []);
-  assert.equal(count(deleted, 'was deleted'), 3);
+  assert.equal(count(deleted, 'was deleted'), 4);
 });
 
 test('lists missing permissions', async () => {

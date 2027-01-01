@@ -10,6 +10,7 @@ import {
   describeCommands,
   describeModlog,
   describeStarboard,
+  describeTickets,
   describeVoiceHub,
 } from '@/services/serverStatus.js';
 import { truncateText } from '@/utils/messages.js';
@@ -36,6 +37,7 @@ export class SetupCommand extends Command {
       `**Starboard**\n${describeStarboard(guild)}`,
       `**Moderation log**\n${describeModlog(guild)}`,
       `**Temporary voice channels**\n${describeVoiceHub(guild)}`,
+      `**Tickets**\n${describeTickets(guild)}`,
       `**Commands**\n${describeCommands(guild)}`,
     ].join('\n\n');
 

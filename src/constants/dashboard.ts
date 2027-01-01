@@ -38,9 +38,11 @@ export const IGNORABLE_CHANNEL_TYPES = [
 export const INVITE_PERMISSIONS = [
   PermissionFlagsBits.AttachFiles,
   PermissionFlagsBits.Connect,
+  PermissionFlagsBits.CreatePrivateThreads,
   PermissionFlagsBits.EmbedLinks,
   PermissionFlagsBits.ManageChannels,
   PermissionFlagsBits.ManageMessages,
+  PermissionFlagsBits.ManageThreads,
   PermissionFlagsBits.ModerateMembers,
   PermissionFlagsBits.MoveMembers,
   PermissionFlagsBits.ReadMessageHistory,

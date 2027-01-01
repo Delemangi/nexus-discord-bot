@@ -16,6 +16,7 @@ import {
   starboardIgnoredChannels,
   starboardMessages,
   temporaryVoiceChannels,
+  tickets,
 } from '@/db/schema.js';
 import { logger } from '@/logger/index.js';
 import { startLoop } from '@/utils/loop.js';
@@ -37,6 +38,7 @@ const GUILD_TABLES = [
   starboardIgnoredChannels,
   starboardMessages,
   temporaryVoiceChannels,
+  tickets,
 ];
 
 const getGuildsWithData = () =>
