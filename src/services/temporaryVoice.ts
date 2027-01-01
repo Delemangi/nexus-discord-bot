@@ -1,6 +1,7 @@
 import {
   type Client,
   DiscordAPIError,
+  Events,
   type Guild,
   type GuildMember,
   type OverwriteData,
@@ -268,8 +269,13 @@ const moveToOwnChannel = async (hub: VoiceChannel, member: GuildMember) => {
 
       return;
     } catch (error) {
-      arrivals.delete(channelId);
       logger.warn(`Failed to move ${member.id} to ${channelId}:`, error);
+
+      // They may have been moved if Discord did not answer, so leave it to the
+      // next check.
+      if (!(error instanceof DiscordAPIError)) return;
+
+      arrivals.delete(channelId);
     }
   }
 
@@ -322,6 +328,9 @@ export const startTemporaryVoiceCleanup = (client: Client) => {
   );
 
   return async () => {
+    // No channels are made from now on, other than the ones in progress.
+    client.removeAllListeners(Events.VoiceStateUpdate);
+
     await Promise.allSettled([stop(), ...joins]);
   };
 };

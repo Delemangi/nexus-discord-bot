@@ -1,6 +1,9 @@
 import {
   ChannelType,
-  type Client,
+  Client,
+  DiscordAPIError,
+  Events,
+  type Guild,
   HTTPError,
   OverwriteType,
   PermissionsBitField,
@@ -33,13 +36,12 @@ const makeGuild = ({
   const created: Array<{ name: string; permissionOverwrites: object[] }> = [];
   const run: unknown = Reflect.get(TemporaryVoiceListener.prototype, 'run');
   const options: {
-    canMove: boolean;
     deleteError?: Error;
     memberPermissions: PermissionsString[];
+    moveError?: Error;
     onClone: () => Promise<void> | void;
     onMoved: (id: string, channelId: string) => void;
   } = {
-    canMove: true,
     memberPermissions: ['Connect', 'ViewChannel'],
     onClone: () => undefined,
     onMoved: () => undefined,
@@ -59,7 +61,7 @@ const makeGuild = ({
     members: {
       edit: async (id: string, { channel }: { channel: string }) => {
         await sleep(0);
-        if (!options.canMove) throw new Error('not connected');
+        if (options.moveError) throw options.moveError;
         // The bot hears about the move after the request is done.
         setTimeout(() => {
           options.onMoved(id, channel);
@@ -140,9 +142,8 @@ const makeGuild = ({
     void move(id, channelId);
   };
 
-  const client = {
-    guilds: { cache: new Map([['g', guild]]) },
-  } as unknown as Client;
+  const client = new Client({ intents: [] });
+  client.guilds.cache.set('g', guild as unknown as Guild);
 
   return { channels, client, created, guild, move, options, people };
 };
@@ -237,12 +238,19 @@ test('ignores bots and other channels', async () => {
 
 test('deletes the channel when its owner leaves before being moved', async () => {
   const { channels, created, move, options, people } = makeGuild();
-  options.canMove = false;
+  options.moveError = new DiscordAPIError(
+    { code: 40_032, message: 'Target user is not connected to voice.' },
+    40_032,
+    400,
+    'PATCH',
+    '',
+    {},
+  );
 
   await move('ana', 'hub');
   assert.ok(!channels.has('new1'));
 
-  options.canMove = true;
+  Reflect.deleteProperty(options, 'moveError');
   options.onClone = () => {
     people.delete('ben');
   };
@@ -250,6 +258,18 @@ test('deletes the channel when its owner leaves before being moved', async () =>
   assert.equal(created.length, 2);
   assert.ok(!channels.has('new2'));
   assert.deepEqual(tracked(), []);
+});
+
+test('keeps a channel when it is unclear whether its owner was moved', async () => {
+  const { channels, move, options } = makeGuild();
+  options.moveError = new HTTPError(504, '', 'PATCH', '', {});
+
+  await move('ana', 'hub');
+  assert.ok(channels.has('new1'));
+
+  await move('ana', 'new1');
+  await move('ana', null);
+  assert.ok(!channels.has('new1'));
 });
 
 test('cleans up channels that were left while it was offline', async () => {
@@ -371,10 +391,14 @@ test('saves a channel that is being made before shutting down', async () => {
     await sleep(20);
   };
 
+  client.on(Events.VoiceStateUpdate, () => undefined);
+
   const join = move('ana', 'hub');
   await stop();
 
   assert.deepEqual(tracked(), ['new1']);
+  // Later joins are not heard of.
+  assert.equal(client.listenerCount(Events.VoiceStateUpdate), 0);
   await join;
 });
 

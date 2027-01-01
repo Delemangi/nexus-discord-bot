@@ -1,4 +1,9 @@
-import { Client, type GuildMember, type User } from 'discord.js';
+import {
+  Client,
+  type GuildMember,
+  type User,
+  type VoiceState,
+} from 'discord.js';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -33,4 +38,13 @@ test('forgets other users and members, but never the bot itself', async () => {
   );
 
   await client.destroy();
+});
+
+test('forgets who was in a voice channel, but not who still is', () => {
+  const isSwept = sweepers.voiceStates?.filter();
+  const check = (channelId: null | string) =>
+    isSwept?.({ channelId } as unknown as VoiceState, 'u', {} as never);
+
+  assert.equal(check(null), true);
+  assert.equal(check('voice'), false);
 });
