@@ -22,7 +22,7 @@ import type { Visitor } from './sessions.js';
 import { type Access, getVisibleChannels } from './access.js';
 import { type Html, html } from './html.js';
 
-const REPOSITORY = 'https://github.com/Delemangi/nexus-discord-bot';
+const REPOSITORY = 'https://github.com/Delemangi/nexling-discord-bot';
 
 // The Discord formatting that messages of the bot use.
 const FORMATTING = /<#(?<channelId>\d+)>|`(?<code>[^`]+)`|\n(?:-# )?/gu;
@@ -42,7 +42,11 @@ export const renderPage = ({ content, title, visitor }: Page) =>
           name="color-scheme"
           content="light dark"
         />
-        <title>${title} | Nexus</title>
+        <title>${title} | Nexling</title>
+        <link
+          rel="icon"
+          href="/logo.svg"
+        />
         <link
           rel="stylesheet"
           href="/style.css"
@@ -53,7 +57,12 @@ export const renderPage = ({ content, title, visitor }: Page) =>
           <a
             class="brand"
             href="/"
-            >Nexus</a
+            ><img
+              alt=""
+              height="36"
+              src="/logo.svg"
+              width="36"
+            />Nexling</a
           >
           ${
             visitor !== undefined &&
@@ -76,7 +85,7 @@ export const renderPage = ({ content, title, visitor }: Page) =>
     </html>`;
 
 export const renderHome = (inviteUrl: string) =>
-  html`<h1>Set up Nexus in your server</h1>
+  html`<h1>Set up Nexling in your server</h1>
     <p>
       A starboard, a moderation log, temporary voice channels, lockdowns and
       reminders. Log in to change the settings of servers you manage.
@@ -90,7 +99,7 @@ export const renderHome = (inviteUrl: string) =>
       <a
         class="button quiet"
         href="${inviteUrl}"
-        >Add Nexus to a server</a
+        >Add Nexling to a server</a
       >
     </p>`;
 
@@ -104,13 +113,13 @@ export const renderServers = (guilds: Guild[], inviteUrl: string) =>
                 html`<li><a href="/servers/${id}">${name}</a></li>`,
             )}
           </ul>`
-        : html`<p>Nexus is not in any server that you can manage.</p>`
+        : html`<p>Nexling is not in any server that you can manage.</p>`
     }
     <p>
       <a
         class="button quiet"
         href="${inviteUrl}"
-        >Add Nexus to a server</a
+        >Add Nexling to a server</a
       >
     </p>
     <p class="hint">

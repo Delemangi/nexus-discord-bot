@@ -1,4 +1,4 @@
-name: nexus-discord-bot-dev
+name: nexling-discord-bot-dev
 
 services:
   bot:
@@ -10,7 +10,7 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
       TOKEN: ${TOKEN}
       TZ: ${TZ}
-    image: nexus-discord-bot-dev:latest
+    image: nexling-discord-bot-dev:latest
     # The dashboard, for a web server on this computer.
     ports:
       - 127.0.0.1:3000:3000

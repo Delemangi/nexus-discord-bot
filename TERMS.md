@@ -2,7 +2,7 @@
 
 Last updated: January 1, 2027
 
-These terms are about the Nexus Discord bot that is run by Stefan Milev ([Delemangi](https://github.com/Delemangi) on GitHub), called "the bot" below. By adding it to a server or using it, you agree to them. If you do not agree, do not use the bot, and remove it from your server.
+These terms are about the Nexling Discord bot that is run by Stefan Milev ([Delemangi](https://github.com/Delemangi) on GitHub), called "the bot" below. By adding it to a server or using it, you agree to them. If you do not agree, do not use the bot, and remove it from your server.
 
 Questions: [milev.stefan@gmail.com](mailto:milev.stefan@gmail.com)
 

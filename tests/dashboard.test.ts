@@ -228,8 +228,12 @@ test('asks visitors to log in', async () => {
   const page = await send(`/servers/${GUILD}`);
   const home = await send('/');
 
+  const logo = await send('/logo.svg');
+
   assert.equal(page.location, '/login');
   assert.match(home.text, LOG_IN);
+  assert.equal(logo.headers.get('content-type'), 'image/svg+xml');
+  assert.ok(logo.text.startsWith('<svg'));
 });
 
 test('lists the servers that someone can manage, and escapes names', async () => {

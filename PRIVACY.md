@@ -2,7 +2,7 @@
 
 Last updated: January 1, 2027
 
-This policy is about the Nexus Discord bot that is run by Stefan Milev ([Delemangi](https://github.com/Delemangi) on GitHub), called "the bot" below. Its source code is public, so others can run their own copy. This policy does not cover those: ask whoever runs them.
+This policy is about the Nexling Discord bot that is run by Stefan Milev ([Delemangi](https://github.com/Delemangi) on GitHub), called "the bot" below. Its source code is public, so others can run their own copy. This policy does not cover those: ask whoever runs them.
 
 Questions and requests: [milev.stefan@gmail.com](mailto:milev.stefan@gmail.com)
 
@@ -90,4 +90,4 @@ The bot is only for people who are old enough to use Discord in their country.
 
 ## Changes
 
-Changes to this policy are published on this page, with a new date at the top. Earlier versions are in the [history of this file](https://github.com/Delemangi/nexus-discord-bot/commits/main/PRIVACY.md).
+Changes to this policy are published on this page, with a new date at the top. Earlier versions are in the [history of this file](https://github.com/Delemangi/nexling-discord-bot/commits/main/PRIVACY.md).
