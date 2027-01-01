@@ -1,4 +1,4 @@
-# Nexus Discord Bot
+# Nexling Discord Bot
 
 A Discord bot built with [Sapphire Framework](https://www.sapphirejs.dev/).
 
@@ -22,7 +22,7 @@ To restore one:
 3. Copy the backup to `data/nexus.db`
 4. Start the bot
 
-If you restore a backup because an update went wrong, first set the image in `compose.prod.yaml` to the version from before that update, such as `ghcr.io/delemangi/nexus-discord-bot:sha-b71120a` for commit `b71120a`. Otherwise the same update is made again when the bot starts.
+If you restore a backup because an update went wrong, first set the image in `compose.prod.yaml` to the version from before that update, such as `ghcr.io/delemangi/nexling-discord-bot:sha-1234567` for commit `1234567`. Otherwise the same update is made again when the bot starts. Versions from before the bot was renamed from Nexus are at `ghcr.io/delemangi/nexus-discord-bot`.
 
 Everything since the backup is undone: reminders that were sent since then are sent again, and data that people deleted with `/my-data delete` is back.
 

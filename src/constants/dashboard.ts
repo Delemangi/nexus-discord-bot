@@ -12,8 +12,11 @@ export const LOGIN_LIFETIME = 10 * 60 * 1_000;
 
 // Every page asks Discord who the visitor is in a server, and every login asks
 // it for their account. Logins are limited for each address, so that nobody can
-// use them up for everyone, and together, as addresses can be made up.
+// use them up for everyone, and together, as addresses can be made up. Pages are
+// limited for each person, and together, as Discord lets the bot send about 50
+// requests a second, which it needs for everything else too.
 export const MAX_PAGES_PER_MINUTE = 60;
+export const MAX_TOTAL_PAGES_PER_MINUTE = 1_200;
 export const MAX_LOGINS_PER_MINUTE = 10;
 export const MAX_TOTAL_LOGINS_PER_MINUTE = 600;
 

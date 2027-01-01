@@ -21,7 +21,7 @@
     "node": ">=26.0.0"
   },
   "license": "MIT",
-  "name": "nexus-discord-bot",
+  "name": "nexling-discord-bot",
   "private": true,
   "scripts": {
     "build": "npm run clean && node esbuild.config.js && tsc-alias",

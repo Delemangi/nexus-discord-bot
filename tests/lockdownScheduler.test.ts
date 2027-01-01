@@ -66,7 +66,7 @@ const createClient = (state: State) => {
 
   return {
     guilds: { cache: new Collection([['g', guild]]) },
-    user: { id: 'bot', username: 'nexus' },
+    user: { id: 'bot', username: 'nexling' },
   } as unknown as Client<true>;
 };
 

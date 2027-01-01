@@ -1,13 +1,13 @@
 export const STYLE = `
 :root {
   color-scheme: light dark;
-  --page: light-dark(#f4f3ef, #16171b);
-  --card: light-dark(#fffefb, #1f2126);
-  --text: light-dark(#23242a, #e9e7e1);
-  --soft: light-dark(#62636b, #a3a29c);
-  --line: light-dark(#dcd9cf, #35373e);
-  --accent: light-dark(#8a4b00, #ffb84d);
-  --on-accent: light-dark(#ffffff, #23180a);
+  --page: light-dark(#f3f7ec, #08211a);
+  --card: light-dark(#fcfef8, #0e3026);
+  --text: light-dark(#06231c, #e4f0d4);
+  --soft: light-dark(#4b6358, #a9c9b4);
+  --line: light-dark(#d2dfc6, #1f4a3c);
+  --accent: light-dark(#0c6b49, #e4f0d4);
+  --on-accent: light-dark(#ffffff, #07362b);
   --good: light-dark(#1d6b3a, #7fd69b);
   --bad: light-dark(#a8261b, #ff9c8f);
 }
@@ -33,7 +33,8 @@ h1 { font-size: 1.9rem; line-height: 1.2; letter-spacing: -0.02em; text-wrap: ba
 h2 { margin: 0; font-size: 1.2rem; }
 a { color: var(--accent); }
 footer a { color: var(--soft); }
-.brand { font-size: 1.2rem; font-weight: 700; text-decoration: none; color: var(--text); }
+.brand { display: flex; align-items: center; gap: 0.6rem; font-size: 1.2rem; font-weight: 700; text-decoration: none; color: var(--text); }
+.brand img { border-radius: 50%; }
 section { margin-top: 1.25rem; padding: 1.25rem; background: var(--card); border: 1px solid var(--line); border-radius: 0.75rem; }
 section form { display: grid; gap: 1rem; }
 label { display: grid; gap: 0.35rem; font-weight: 600; }
