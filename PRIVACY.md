@@ -28,15 +28,16 @@ When the bot is removed from a server, the data of that server is deleted after 
 Under the GDPR, there has to be a legal basis for using personal data:
 
 - **To provide what you asked for**, under the [terms of service](TERMS.md): your reminders, timezone, temporary voice channels and tickets, and logging in on the website.
-- **Legitimate interests:** servers need to moderate, to lock their channels, and to show popular messages, and the bot has to be kept working and safe from abuse. This covers moderation records, lockdowns, the starboard, copies of tickets, server settings, logs and backups.
+- **Legitimate interests:** servers need to moderate, to lock their channels, to show popular messages, and to know what was said in messages that broke their rules, and the bot has to be kept working and safe from abuse. This covers moderation records, lockdowns, the starboard, the message log, copies of tickets, server settings, logs and backups.
 
 No decisions about you are made automatically from this data.
 
 ## Messages
 
-The bot receives the messages of the channels it can see. It keeps recent ones in memory for about an hour, and does not store their text. It uses them for three things:
+The bot receives the messages of the channels it can see. It keeps recent ones in memory for about an hour, or for up to a day in servers that turned on the message log, and never stores their text on disk. It uses them for four things:
 
 - **Starboard:** a message with enough stars is copied, with its files, to the server's starboard channel on Discord. The bot updates the copy when the message is edited, and removes it when the message is deleted. It cannot always do so, for example while it is offline, or when the whole channel is deleted. Moderators can delete copies that stay behind.
+- **Message log:** servers can choose a channel where messages that are edited or deleted are posted, with who wrote them and what they said before. It is off unless a server turns it on, and cannot be a channel that everyone in the server can see. Messages in private threads, and those of bots, are left out. What is posted there stays on Discord until someone deletes it there, so the staff of a server can still read a message after you delete it.
 - **Tickets:** when a ticket is closed, the bot can copy its conversation, as a text file with everyone's names and IDs, to a channel of the server on Discord. Servers choose whether to do that, and where. It cannot be a channel that everyone in the server can see. The bot does not keep the file. It stays on Discord until someone deletes it there, and so does the ticket's thread.
 - **`/purge`:** recent messages are searched for the ones a moderator wants to delete.
 
@@ -64,6 +65,7 @@ The database is backed up every day, and those backups are deleted after 7 days,
 - **Moderators of a server** can see its warnings, timeouts, kicks and bans, with the reasons.
 - **Anyone who can see the channel** can see what the bot posts in it: reminders, the starboard, and the moderation log. Servers can choose a channel for that log, where warnings, timeouts, kicks and bans are posted with their reasons. Those posts stay when a warning is deleted.
 - **The staff of a server** can read its tickets, which are private threads: the role that the server chose, and everyone who can manage threads. Anyone who can see the channel for conversations of closed tickets can read those.
+- **Anyone who can see the channel for the message log**, if the server has one, can read messages that were edited or deleted.
 - **Anyone who can see the server's audit log** on Discord can see the reason of a lockdown.
 - **Discord**, which everything the bot sends and receives goes through. See [Discord's privacy policy](https://discord.com/privacy).
 - **Hetzner**, the company whose servers the bot runs on, in Germany. See [Hetzner's privacy policy](https://www.hetzner.com/legal/privacy-policy/).

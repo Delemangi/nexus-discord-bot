@@ -11,6 +11,7 @@ import {
 } from '@/services/guildSettings.js';
 import {
   describeCommands,
+  describeMessageLog,
   describeModlog,
   describeStarboard,
   describeTickets,
@@ -194,6 +195,10 @@ const FEATURES = [
   {
     text: 'Every warning, timeout, kick and ban is posted in a channel you choose, with who did it and why, also when a moderator did it without the bot.',
     title: 'Moderation log',
+  },
+  {
+    text: 'See what a message said before it was edited or deleted, in a channel that only your staff can see. Messages are kept for a day at most, and only in memory.',
+    title: 'Message log',
   },
   {
     text: 'Lock all channels of the server with one command when something goes wrong, except for the ones you choose. The permissions from before come back when it ends.',
@@ -490,6 +495,23 @@ export const renderServer = (access: Access, result?: Result) => {
       section: 'modlog',
       status: describeModlog(guild),
       title: 'Moderation log',
+    })}
+    ${renderSection(access, result, {
+      fields: html`<label>
+        Post edited and deleted messages in
+        ${renderChannelSelect(
+          access,
+          ChannelType.GuildText,
+          settings?.messageLogChannelId,
+        )}
+        <span class="hint"
+          >Only a channel that not everyone can see. It also shows messages from
+          private channels that Nexling can see.</span
+        >
+      </label>`,
+      section: 'messages',
+      status: describeMessageLog(guild),
+      title: 'Message log',
     })}
     ${renderSection(access, result, {
       fields: html`<label>

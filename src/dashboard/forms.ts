@@ -14,6 +14,7 @@ import {
   unignoreChannels,
 } from '@/services/guildSettings.js';
 import {
+  getMessageLogProblem,
   getMissingModlogPermissions,
   getMissingStarboardPermissions,
 } from '@/services/serverStatus.js';
@@ -66,6 +67,20 @@ const saveModlog: SaveForm = (access, form) => {
   });
 
   if (problem === undefined) saveSettings(guild.id, { modlogChannelId });
+
+  return problem;
+};
+
+const saveMessageLog: SaveForm = (access, form) => {
+  const { guild } = access;
+  const messageLogChannelId = readText(form, 'channel');
+  const problem = getChannelProblem(access, messageLogChannelId, {
+    current: getSettings(guild.id)?.messageLogChannelId,
+    getProblem: (id) => getMessageLogProblem(guild, id),
+    type: ChannelType.GuildText,
+  });
+
+  if (problem === undefined) saveSettings(guild.id, { messageLogChannelId });
 
   return problem;
 };
@@ -148,11 +163,12 @@ const saveStarboard: SaveForm = (access, form) => {
   return undefined;
 };
 
-export const SECTIONS = ['starboard', 'modlog', 'voice'] as const;
+export const SECTIONS = ['starboard', 'modlog', 'messages', 'voice'] as const;
 
 export type Section = (typeof SECTIONS)[number];
 
 export const FORMS: Record<Section, SaveForm> = {
+  messages: saveMessageLog,
   modlog: saveModlog,
   starboard: saveStarboard,
   voice: saveVoice,

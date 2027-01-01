@@ -54,6 +54,8 @@ export const guildConfig = sqliteTable('guild_config', {
     .$defaultFn(() => new Date()),
   guildId: text('guild_id').primaryKey(),
   // Where moderation actions are posted; null for nowhere.
+  // Where edited and deleted messages are posted; null for nowhere.
+  messageLogChannelId: text('message_log_channel_id'),
   modlogChannelId: text('modlog_channel_id'),
   starboardChannelId: text('starboard_channel_id'),
   // A Unicode emoji or a custom emoji as <:name:id>; null for ⭐.

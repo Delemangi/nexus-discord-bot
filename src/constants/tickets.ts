@@ -20,7 +20,8 @@ export const TICKET_PERMISSIONS = [
   PermissionFlagsBits.ReadMessageHistory,
 ];
 
-export const TRANSCRIPT_PERMISSIONS = [
+// Also for the log of edited and deleted messages.
+export const STAFF_CHANNEL_PERMISSIONS = [
   PermissionFlagsBits.ViewChannel,
   PermissionFlagsBits.SendMessages,
   PermissionFlagsBits.AttachFiles,

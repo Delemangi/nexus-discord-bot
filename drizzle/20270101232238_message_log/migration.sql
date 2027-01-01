@@ -1,0 +1,1 @@
+ALTER TABLE `guild_config` ADD `message_log_channel_id` text;

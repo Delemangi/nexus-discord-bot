@@ -15,6 +15,7 @@ import { SapphireLogger } from '@/logger/sapphire.js';
 import { startDatabaseBackups } from '@/services/backup.js';
 import { startGuildDataCleanup } from '@/services/guildData.js';
 import { startLockdownScheduler } from '@/services/lockdown.js';
+import { startMessageLogCleanup } from '@/services/messageLog.js';
 import { startReminderScheduler } from '@/services/reminderScheduler.js';
 import { startTemporaryVoiceCleanup } from '@/services/temporaryVoice.js';
 import { makeCache, sweepers } from '@/utils/cache.js';
@@ -65,6 +66,7 @@ client.once(Events.ClientReady, (readyClient) => {
     startLockdownScheduler(readyClient),
     startTemporaryVoiceCleanup(readyClient),
     startGuildDataCleanup(readyClient),
+    startMessageLogCleanup(readyClient),
     startDatabaseBackups(),
     startConfiguredDashboard(readyClient),
   );
