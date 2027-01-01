@@ -139,7 +139,7 @@ export const renderMessage = (title: string, text: string) =>
     </p>`;
 
 // Also announcement channels, which a chosen text channel can be turned into.
-const getChannelNames = (access: Access) =>
+const findChannelNames = (access: Access) =>
   new Map(
     getVisibleChannels(access, [
       ChannelType.GuildAnnouncement,
@@ -147,6 +147,13 @@ const getChannelNames = (access: Access) =>
       ChannelType.GuildVoice,
     ]).map(({ id, name }) => [id, name]),
   );
+
+// A page needs them several times, and finding them is slow in large servers.
+// Every request has its own `Access`, so they are never old.
+const channelNames = new WeakMap<Access, Map<string, string>>();
+
+const getChannelNames = (access: Access) =>
+  channelNames.getOrInsertComputed(access, findChannelNames);
 
 // Shows a message of the bot, with the names of the channels in it.
 const renderText = (access: Access, text: string) => {

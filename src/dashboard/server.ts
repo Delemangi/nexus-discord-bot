@@ -13,6 +13,7 @@ import {
   MAX_LOGINS_PER_MINUTE,
   MAX_PAGES_PER_MINUTE,
   MAX_TOTAL_LOGINS_PER_MINUTE,
+  MAX_TOTAL_PAGES_PER_MINUTE,
   SESSION_LIFETIME,
 } from '@/constants/dashboard.js';
 import { logger } from '@/logger/index.js';
@@ -136,6 +137,8 @@ const isSection = (text: string | undefined): text is Section =>
   SECTIONS.some((section) => section === text);
 
 class Dashboard {
+  private readonly canAnyoneLoad = createLimiter(MAX_TOTAL_PAGES_PER_MINUTE);
+
   private readonly canAnyoneLogIn = createLimiter(MAX_TOTAL_LOGINS_PER_MINUTE);
 
   private readonly canLoad = createLimiter(MAX_PAGES_PER_MINUTE);
@@ -264,7 +267,7 @@ class Dashboard {
     const session = getSession(sessionId);
 
     if (session === undefined) return redirect('/login');
-    if (!this.canLoad(session.id)) return TOO_MANY();
+    if (!this.canLoad(session.id) || !this.canAnyoneLoad('')) return TOO_MANY();
 
     const form = await readForm(request);
 
@@ -334,7 +337,7 @@ class Dashboard {
     const session = getSession(getCookie(request, SESSION_COOKIE));
 
     if (session === undefined) return redirect('/login');
-    if (!this.canLoad(session.id)) return TOO_MANY();
+    if (!this.canLoad(session.id) || !this.canAnyoneLoad('')) return TOO_MANY();
 
     const access = await getAccess(this.client, guildId, session.id);
 
