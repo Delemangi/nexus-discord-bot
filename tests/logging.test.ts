@@ -29,6 +29,20 @@ test('hides reminder text in the command log', () => {
 
   assert.equal(
     formatOptions(options),
-    ' create [message:[hidden], when:in 2 hours]',
+    ' create [message:[hidden], when:[hidden]]',
+  );
+});
+
+test('hides the text of messages to purge in the command log', () => {
+  assert.equal(
+    formatOptions([
+      { name: 'count', type: ApplicationCommandOptionType.Integer, value: 50 },
+      {
+        name: 'contains',
+        type: ApplicationCommandOptionType.String,
+        value: 'secret',
+      },
+    ]),
+    ' [count:50, contains:[hidden]]',
   );
 });
