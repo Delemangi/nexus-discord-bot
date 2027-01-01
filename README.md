@@ -87,9 +87,11 @@ The bot needs the View Channel, Send Messages, Create Private Threads, Send Mess
 
 ### Message log
 
-Shows staff what a message said before it was edited or deleted, which Discord does not. It is off until an admin chooses a channel, and refuses channels that everyone in the server can see. It also shows messages from private channels that the bot can see, but not from private threads, such as tickets, or from bots.
+Shows staff what a message said before it was edited or deleted, which Discord does not. It is off until an admin chooses a channel, and refuses channels that everyone in the server can see. It leaves out messages from channels that someone who can see the log cannot see, from private threads, such as tickets, and from bots. Messages from age-restricted channels are only shown if the log is age-restricted too.
 
 Messages are only kept in memory, for up to a day and at most 1,000 in each server. So changes of older messages, and of ones from before the bot last restarted, are not shown. It does not say who deleted a message: Discord's audit log does, when it was not the author.
+
+When many messages are changed at once, they are posted together as a file. Choosing another channel, or turning the log off, makes the bot forget the messages it kept.
 
 The bot needs the View Channel, Send Messages and Attach Files permissions in that channel.
 

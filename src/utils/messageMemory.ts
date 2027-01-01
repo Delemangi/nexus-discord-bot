@@ -8,10 +8,12 @@ export type RememberedMessage = {
   authorId: string;
   authorName: string;
   channelId: string;
-  content: string;
-  files: string[];
   id: string;
   sentAt: number;
+  // The channel that says who can see it: the one that a thread is in.
+  sourceId: string;
+  // What it says, and what else is in it.
+  text: string;
 };
 
 const isExpired = ({ sentAt }: RememberedMessage) =>
@@ -69,6 +71,10 @@ export const createMessageMemory = (
       return message === undefined || isExpired(message) ? undefined : message;
     },
     remove,
+    removeGuild: (guildId: string) => {
+      total -= guilds.get(guildId)?.size ?? 0;
+      guilds.delete(guildId);
+    },
     // Forgets old messages, and all of servers that are not wanted.
     sweep: (isWanted: (guildId: string) => boolean) => {
       for (const [guildId, messages] of guilds) {

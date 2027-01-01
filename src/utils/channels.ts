@@ -114,8 +114,15 @@ export const canMemberWrite = (channel: Channel, member: GuildMember) =>
   !channel.isDMBased() &&
   allowsWriting(channel, channel.permissionsFor(member));
 
+type GuildChannel = GuildTextBasedChannel | NonThreadGuildBasedChannel;
+
+export const isNsfwChannel = (channel: GuildChannel) =>
+  channel.isThread()
+    ? (channel.parent?.nsfw ?? false)
+    : 'nsfw' in channel && channel.nsfw;
+
 // Threads have the permissions of the channel they are in.
-const withoutThread = (channel: GuildTextBasedChannel) =>
+const withoutThread = (channel: GuildChannel) =>
   channel.isThread() ? channel.parent : channel;
 
 // Everything about a role that canRolesView looks at, for these channels.
@@ -136,7 +143,7 @@ const getRoleEffect = (role: Role, channels: NonThreadGuildBasedChannel[]) =>
 // Whether someone who can see `target` may not be able to see `source`, so
 // that copying a message there would reveal it.
 export const isPrivateFrom = async (
-  source: GuildTextBasedChannel,
+  source: GuildChannel,
   target: GuildTextBasedChannel,
 ) => {
   if (source.type === ChannelType.PrivateThread) return true;

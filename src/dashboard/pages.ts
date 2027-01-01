@@ -505,8 +505,8 @@ export const renderServer = (access: Access, result?: Result) => {
           settings?.messageLogChannelId,
         )}
         <span class="hint"
-          >Only a channel that not everyone can see. It also shows messages from
-          private channels that Nexling can see.</span
+          >Only a channel that not everyone can see. Messages from channels that
+          some of its readers cannot see are left out.</span
         >
       </label>`,
       section: 'messages',

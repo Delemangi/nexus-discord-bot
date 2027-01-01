@@ -1,17 +1,25 @@
 import { Listener } from '@sapphire/framework';
-import { Events, type Message, type PartialMessage } from 'discord.js';
+import {
+  GatewayDispatchEvents,
+  type GatewayMessageDeleteDispatchData,
+} from 'discord.js';
 
 import { logDeletion } from '@/services/messageLog.js';
 
+// Straight from Discord, as discord.js leaves out messages in threads that were
+// archived a while ago.
 export class MessageLogDeleteListener extends Listener {
   constructor(context: Listener.LoaderContext, options: Listener.Options) {
     super(context, {
       ...options,
-      event: Events.MessageDelete,
+      emitter: 'ws',
+      event: GatewayDispatchEvents.MessageDelete,
     });
   }
 
-  async run({ guild, id }: Message | PartialMessage) {
-    if (guild !== null) await logDeletion(guild, id);
+  run({ guild_id: guildId = '', id }: GatewayMessageDeleteDispatchData) {
+    const guild = this.container.client.guilds.cache.get(guildId);
+
+    if (guild !== undefined) logDeletion(guild, id);
   }
 }

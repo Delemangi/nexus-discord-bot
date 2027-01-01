@@ -11,7 +11,7 @@ export class MessageLogUpdateListener extends Listener {
     });
   }
 
-  async run(_: unknown, message: Message | PartialMessage) {
-    await logEdit(message);
+  run(_: unknown, message: Message | PartialMessage) {
+    logEdit(message);
   }
 }

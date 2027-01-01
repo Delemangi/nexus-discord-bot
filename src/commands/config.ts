@@ -25,6 +25,7 @@ import {
   saveSettings,
   unignoreChannels,
 } from '@/services/guildSettings.js';
+import { setMessageLogChannel } from '@/services/messageLog.js';
 import {
   describeMessageLog,
   describeModlog,
@@ -172,13 +173,13 @@ export class ConfigCommand extends Subcommand {
     const problem = getMessageLogProblem(guild, id);
 
     if (problem === undefined) {
-      saveSettings(guild.id, { messageLogChannelId: id });
+      setMessageLogChannel(guild.id, id);
     }
 
     await interaction.reply({
       content:
         problem ??
-        `✅ Messages that are edited or deleted will be posted in <#${id}>, for up to a day after they were sent. I only know messages from now on. Everyone who can see <#${id}> can read them, also ones from private channels that I can see, but not from private threads. Tell your members about it.`,
+        `✅ Messages that are edited or deleted will be posted in <#${id}>, for up to a day after they were sent. I only know messages from now on. Messages from channels that some people who can see <#${id}> cannot see are left out. Tell your members about it.`,
       flags: [MessageFlags.Ephemeral],
     });
   }
@@ -189,7 +190,7 @@ export class ConfigCommand extends Subcommand {
     const { guildId } = interaction;
     if (!guildId) return;
 
-    saveSettings(guildId, { messageLogChannelId: null });
+    setMessageLogChannel(guildId, null);
 
     await interaction.reply({
       content:

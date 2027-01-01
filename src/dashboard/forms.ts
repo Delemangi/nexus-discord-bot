@@ -13,6 +13,7 @@ import {
   saveSettings,
   unignoreChannels,
 } from '@/services/guildSettings.js';
+import { setMessageLogChannel } from '@/services/messageLog.js';
 import {
   getMessageLogProblem,
   getMissingModlogPermissions,
@@ -80,7 +81,9 @@ const saveMessageLog: SaveForm = (access, form) => {
     type: ChannelType.GuildText,
   });
 
-  if (problem === undefined) saveSettings(guild.id, { messageLogChannelId });
+  if (problem === undefined) {
+    setMessageLogChannel(guild.id, messageLogChannelId);
+  }
 
   return problem;
 };
