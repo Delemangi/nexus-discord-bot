@@ -13,12 +13,17 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 
 import { MAX_MESSAGE_LENGTH } from '@/constants/discord.js';
 import { STAR_EMOJI } from '@/constants/starboard.js';
+import { TEMPORARY_VOICE_PERMISSIONS } from '@/constants/temporaryVoice.js';
 import { db } from '@/db/index.js';
 import {
   guildConfig,
   starboardIgnoredChannels,
   starboardMessages,
 } from '@/db/schema.js';
+import {
+  getTemporaryChannel,
+  getVoiceHubId,
+} from '@/services/temporaryVoice.js';
 import { getCustomEmojiId, isEmoji } from '@/utils/emoji.js';
 import { truncateText } from '@/utils/messages.js';
 
@@ -60,6 +65,37 @@ const describeModlog = (guild: Guild, channelId: null | string | undefined) => {
   return missing.length > 0
     ? `❌ I cannot post moderation actions: I need these permissions in <#${channelId}>: ${missing.join(', ')}.`
     : `✅ Moderation actions are posted in <#${channelId}>.`;
+};
+
+// Checked in the whole server too, as new channels are made outside the hub.
+const getMissingVoicePermissions = (guild: Guild, channelId: string) => {
+  const channel = guild.channels.cache.get(channelId);
+  const { me } = guild.members;
+
+  return channel === undefined || me === null
+    ? []
+    : [
+        ...new Set([
+          ...me.permissions.missing(TEMPORARY_VOICE_PERMISSIONS),
+          ...channel.permissionsFor(me).missing(TEMPORARY_VOICE_PERMISSIONS),
+        ]),
+      ];
+};
+
+const describeVoiceHub = (guild: Guild, channelId: string | undefined) => {
+  if (channelId === undefined) {
+    return '❌ Temporary voice channels are off. Use `/config temporary-voice channel` to choose the channel that people join to get their own.';
+  }
+
+  if (!guild.channels.cache.has(channelId)) {
+    return '❌ The channel that people join was deleted. Use `/config temporary-voice channel` to set another.';
+  }
+
+  const missing = getMissingVoicePermissions(guild, channelId);
+
+  return missing.length > 0
+    ? `❌ I cannot make voice channels: I need these permissions in this server and in <#${channelId}>: ${missing.join(', ')}.`
+    : `✅ People who join <#${channelId}> get their own voice channel.`;
 };
 
 // A note for servers where the bot only knows about warnings.
@@ -128,6 +164,15 @@ export class ConfigCommand extends Subcommand {
             { chatInputRun: 'chatInputModlogStatus', name: 'status' },
           ],
           name: 'modlog',
+          type: 'group',
+        },
+        {
+          entries: [
+            { chatInputRun: 'chatInputVoiceChannel', name: 'channel' },
+            { chatInputRun: 'chatInputVoiceDisable', name: 'disable' },
+            { chatInputRun: 'chatInputVoiceStatus', name: 'status' },
+          ],
+          name: 'temporary-voice',
           type: 'group',
         },
       ],
@@ -448,6 +493,70 @@ export class ConfigCommand extends Subcommand {
     });
   }
 
+  async chatInputVoiceChannel(
+    interaction: Subcommand.ChatInputCommandInteraction,
+  ) {
+    const channel = interaction.options.getChannel('channel', true);
+    const { guild } = interaction;
+    if (!guild) return;
+
+    const missing = getMissingVoicePermissions(guild, channel.id);
+    const isTemporary = getTemporaryChannel(channel.id) !== undefined;
+
+    if (isTemporary || missing.length > 0) {
+      await interaction.reply({
+        content: isTemporary
+          ? `❌ <#${channel.id}> is a temporary channel itself. Choose one that stays.`
+          : `❌ I need these permissions in this server and in <#${channel.id}>: ${missing.join(', ')}.`,
+        flags: [MessageFlags.Ephemeral],
+      });
+      return;
+    }
+
+    db.insert(guildConfig)
+      .values({ guildId: guild.id, voiceHubChannelId: channel.id })
+      .onConflictDoUpdate({
+        set: { updatedAt: new Date(), voiceHubChannelId: channel.id },
+        target: guildConfig.guildId,
+      })
+      .run();
+
+    await interaction.reply({
+      content: `✅ People who join <#${channel.id}> now get their own voice channel, with the same permissions and user limit. They can rename it and change its limit in its settings, and it is deleted once it is empty.`,
+      flags: [MessageFlags.Ephemeral],
+    });
+  }
+
+  async chatInputVoiceDisable(
+    interaction: Subcommand.ChatInputCommandInteraction,
+  ) {
+    const { guildId } = interaction;
+    if (!guildId) return;
+
+    db.update(guildConfig)
+      .set({ updatedAt: new Date(), voiceHubChannelId: null })
+      .where(eq(guildConfig.guildId, guildId))
+      .run();
+
+    await interaction.reply({
+      content:
+        '✅ People no longer get their own voice channels. Existing ones are still deleted once they are empty.',
+      flags: [MessageFlags.Ephemeral],
+    });
+  }
+
+  async chatInputVoiceStatus(
+    interaction: Subcommand.ChatInputCommandInteraction,
+  ) {
+    const { guild } = interaction;
+    if (!guild) return;
+
+    await interaction.reply({
+      content: `📋 **Temporary Voice Channels**\n\n${describeVoiceHub(guild, getVoiceHubId(guild.id))}`,
+      flags: [MessageFlags.Ephemeral],
+    });
+  }
+
   override registerApplicationCommands(registry: Subcommand.Registry) {
     registry.registerChatInputCommand((builder) =>
       builder
@@ -482,6 +591,35 @@ export class ConfigCommand extends Subcommand {
               subcommand
                 .setName('status')
                 .setDescription('View where moderation actions are posted'),
+            ),
+        )
+        .addSubcommandGroup((group) =>
+          group
+            .setName('temporary-voice')
+            .setDescription('Configure voice channels that people make')
+            .addSubcommand((subcommand) =>
+              subcommand
+                .setName('channel')
+                .setDescription(
+                  'Set the voice channel that people join to get their own',
+                )
+                .addChannelOption((option) =>
+                  option
+                    .setName('channel')
+                    .setDescription('The voice channel to join')
+                    .addChannelTypes(ChannelType.GuildVoice)
+                    .setRequired(true),
+                ),
+            )
+            .addSubcommand((subcommand) =>
+              subcommand
+                .setName('disable')
+                .setDescription('Stop giving people their own voice channels'),
+            )
+            .addSubcommand((subcommand) =>
+              subcommand
+                .setName('status')
+                .setDescription('View whether people can get voice channels'),
             ),
         )
         .addSubcommandGroup((group) =>

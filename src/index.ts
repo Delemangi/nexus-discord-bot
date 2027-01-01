@@ -13,6 +13,7 @@ import { logger } from '@/logger/index.js';
 import { SapphireLogger } from '@/logger/sapphire.js';
 import { startLockdownScheduler } from '@/services/lockdown.js';
 import { startReminderScheduler } from '@/services/reminderScheduler.js';
+import { startTemporaryVoiceCleanup } from '@/services/temporaryVoice.js';
 import { makeCache, sweepers } from '@/utils/cache.js';
 
 const token = process.env['TOKEN'];
@@ -35,6 +36,8 @@ const client = new SapphireClient({
     GatewayIntentBits.GuildModeration,
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.GuildMessageReactions,
+    // Who is in which voice channel.
+    GatewayIntentBits.GuildVoiceStates,
     GatewayIntentBits.MessageContent,
   ],
   logger: {
@@ -55,6 +58,7 @@ client.once(Events.ClientReady, (readyClient) => {
   stopHandlers.push(
     startReminderScheduler(client),
     startLockdownScheduler(readyClient),
+    startTemporaryVoiceCleanup(readyClient),
   );
 });
 

@@ -42,8 +42,16 @@ Reminders are sent in the channel they were set in, or in a DM if their owner ca
 
 Timeouts, kicks and bans are recorded no matter who or what made them, including Discord's own menus, AutoMod and other bots, except timeouts people gave themselves with `/timeout`. This needs the View Audit Log permission, and only covers what happens while the bot is running.
 
+### Temporary voice channels
+
+Members who join the channel set with `/config temporary-voice channel` are moved to a new voice channel of their own. It is in the same category, with the same permissions and user limit, and is deleted once everyone has left. Its owner can rename it or change its user limit in the channel's settings; a limit equal to the number of people in it keeps others out.
+
+The bot needs the Manage Channels, Move Members, View Channel and Connect permissions. Permissions that the bot does not have itself are not copied to new channels.
+
 ### Configuration (Admin)
 
+- `/config temporary-voice channel channel:#channel` - Set the voice channel that members join to get their own
+- `/config temporary-voice disable` / `status` - Turn this off, or view whether it works
 - `/config modlog channel channel:#channel` - Post warnings, timeouts, kicks and bans in a channel
 - `/config modlog disable` / `status` - Stop posting them, or view where they are posted
 - `/config starboard channel:#channel` - Set the starboard channel
