@@ -30,6 +30,9 @@ const CANNOT_WRITE = /cannot write/u;
 const INSTEAD = /now have <@&2> instead of <@&1>/u;
 const NO_LONGER = /no longer have <@&1>/u;
 const NOW = /now have <@&1>\.$/u;
+const NEED_PERMISSION = /You need the Manage Roles/u;
+const BLANK_TITLE = /title cannot be blank/u;
+const STILL_HAVE = /also still have <@&1>/u;
 const NOT_A_MENU = /not a role menu/u;
 
 const makeRole = (id: string, position: number, values: object = {}) => ({
@@ -51,6 +54,7 @@ const makeGuild = (roles: FakeRole[]) => {
   const member = {
     guild: { id: 'g', ownerId: 'owner' } as object,
     id: 'u',
+    permissions: new PermissionsBitField(PermissionsBitField.All),
     roles: {
       add: (role: FakeRole) => {
         owned.set(role.id, role);
@@ -120,14 +124,19 @@ const submit = async (
     isSingle = false,
     message,
     permissions = PermissionsBitField.All,
+    serverPermissions = PermissionsBitField.All,
+    title = ' title ',
   }: {
     isSingle?: boolean;
     message?: object | undefined;
     permissions?: bigint;
+    serverPermissions?: bigint;
+    title?: string;
   } = {},
 ) => {
   const sent: Payload[] = [];
   const { guild, member } = makeGuild(roles);
+  member.permissions = new PermissionsBitField(serverPermissions);
   const save = (payload: Payload) => {
     sent.push(payload);
   };
@@ -162,7 +171,7 @@ const submit = async (
       fields: {
         getCheckbox: () => isSingle,
         getSelectedRoles: () => new Map(roles.map((role) => [role.id, role])),
-        getTextInputValue: (id: string) => ` ${id} `,
+        getTextInputValue: (id: string) => (id === 'title' ? title : ` ${id} `),
       },
       guild,
       member,
@@ -245,6 +254,22 @@ test('only posts where the admin may write', async () => {
   assert.equal(sent.length, 0);
 });
 
+test('needs Manage Roles in the server, not only in the channel', async () => {
+  const { reply, sent } = await submit([makeRole('1', 1)], {
+    serverPermissions: PermissionFlagsBits.SendMessages,
+  });
+
+  assert.match(reply, NEED_PERMISSION);
+  assert.equal(sent.length, 0);
+});
+
+test('refuses a blank title', async () => {
+  const { reply, sent } = await submit([makeRole('1', 1)], { title: '  ' });
+
+  assert.match(reply, BLANK_TITLE);
+  assert.equal(sent.length, 0);
+});
+
 test('edits a menu, keeping roles that someone else added', async () => {
   const high = makeRole('1', 60);
   const original = {
@@ -308,6 +333,15 @@ test('keeps one role of a menu that allows one at a time', async () => {
     click(setup, 'role_menu_button_one_2', message),
   ]);
   assert.equal(setup.owned.size, 1);
+
+  // Says so when the old role can no longer be changed.
+  setup.owned.clear();
+  setup.owned.set('1', makeRole('1', 95));
+  assert.match(
+    await click(setup, 'role_menu_button_one_2', message),
+    STILL_HAVE,
+  );
+  assert.equal(setup.owned.size, 2);
 });
 
 test('refuses roles that became moderator roles or are gone', async () => {
@@ -333,7 +367,9 @@ test('only edits its own role menus', async () => {
   await Reflect.apply(method, {}, [
     {
       client: { user: { id: 'bot' } },
+      inCachedGuild: () => true,
       isMessageContextMenuCommand: () => true,
+      member: makeGuild([]).member,
       reply: ({ content }: { content: string }) => {
         replies.push(content);
       },

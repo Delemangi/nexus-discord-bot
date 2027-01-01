@@ -21,11 +21,20 @@ import {
 } from '@/constants/roleMenu.js';
 import { canWrite } from '@/utils/channels.js';
 import { joinWithinLimit } from '@/utils/messages.js';
-import { getRoleProblem, outranks, parseRoleMenu } from '@/utils/roleMenu.js';
+import {
+  getPermissionProblem,
+  getRoleProblem,
+  outranks,
+  parseRoleMenu,
+} from '@/utils/roleMenu.js';
 
-const { EmbedLinks, ManageRoles, SendMessages, SendMessagesInThreads } =
-  PermissionFlagsBits;
-const { ViewChannel } = PermissionFlagsBits;
+const {
+  EmbedLinks,
+  ReadMessageHistory,
+  SendMessages,
+  SendMessagesInThreads,
+  ViewChannel,
+} = PermissionFlagsBits;
 
 const GONE = '❌ That role menu no longer exists.';
 
@@ -76,43 +85,60 @@ const checkRoles = (
   return { allowed, problems };
 };
 
-// Posts or changes the menu, and returns what to tell the user.
-const saveMenu = async (
+// The channel to post or edit the menu in, or why that is not possible.
+const findChannel = async (
   interaction: ModalSubmitInteraction<'cached'>,
-  messageId: string,
-) => {
-  const { channelId, client, fields, guild, memberPermissions } = interaction;
-
+  isNew: boolean,
+): Promise<{ channel: GuildTextBasedChannel } | { problem: string }> => {
+  const { channelId, client, guild, member } = interaction;
   // The form may have been opened a while ago.
-  if (!memberPermissions.has(ManageRoles)) {
-    return '❌ You need the Manage Roles permission.';
-  }
+  const permissionProblem = getPermissionProblem(member);
+
+  if (permissionProblem !== undefined) return { problem: permissionProblem };
 
   if (channelId === null || !(await canWrite(interaction))) {
-    return '❌ You cannot write in this channel.';
+    return { problem: '❌ You cannot write in this channel.' };
   }
 
   const channel = await client.channels.fetch(channelId);
   const { me } = guild.members;
 
   if (me === null || channel?.isSendable() !== true || channel.isDMBased()) {
-    return '❌ I cannot post in this channel.';
+    return { problem: '❌ I cannot post in this channel.' };
   }
 
-  const missing = channel
-    .permissionsFor(me)
-    .missing([
-      ViewChannel,
-      channel.isThread() ? SendMessagesInThreads : SendMessages,
-      EmbedLinks,
-    ]);
+  const missing = channel.permissionsFor(me).missing([
+    ViewChannel,
+    channel.isThread() ? SendMessagesInThreads : SendMessages,
+    EmbedLinks,
+    // To find the menu that is being edited.
+    ...(isNew ? [] : [ReadMessageHistory]),
+  ]);
 
-  if (missing.length > 0) {
-    return `❌ I need these permissions in this channel: ${missing.join(', ')}.`;
-  }
+  return missing.length === 0
+    ? { channel }
+    : {
+        problem: `❌ I need these permissions in this channel: ${missing.join(', ')}.`,
+      };
+};
 
-  const message =
-    messageId === NEW_ROLE_MENU ? null : await fetchMessage(channel, messageId);
+// Posts or changes the menu, and returns what to tell the user.
+const saveMenu = async (
+  interaction: ModalSubmitInteraction<'cached'>,
+  messageId: string,
+) => {
+  const { fields } = interaction;
+  const title = fields.getTextInputValue(ROLE_MENU_INPUT.Title).trim();
+
+  if (title === '') return '❌ The title cannot be blank.';
+
+  const isNew = messageId === NEW_ROLE_MENU;
+  const found = await findChannel(interaction, isNew);
+
+  if ('problem' in found) return found.problem;
+
+  const { channel } = found;
+  const message = isNew ? null : await fetchMessage(channel, messageId);
   const current = message ? parseRoleMenu(message) : undefined;
 
   if (message !== null && current === undefined) return GONE;
@@ -128,10 +154,15 @@ const saveMenu = async (
     {
       description: fields.getTextInputValue(ROLE_MENU_INPUT.Description).trim(),
       isSingle: fields.getCheckbox(ROLE_MENU_INPUT.Single),
-      title: fields.getTextInputValue(ROLE_MENU_INPUT.Title).trim(),
+      title,
     },
     allowed,
   );
+
+  // Messages in archived threads cannot be edited.
+  if (message && channel.isThread() && channel.archived === true) {
+    await channel.setArchived(false);
+  }
 
   await (message ? message.edit(content) : channel.send(content));
 

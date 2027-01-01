@@ -8,7 +8,9 @@ import { getRoleProblem } from '@/utils/roleMenu.js';
 const withMemberLock = createLock();
 
 export type ToggleResult =
-  { removed: Role[]; status: 'added' } | { status: 'removed' };
+  // `kept` are roles that should have been replaced, but that the bot may not
+  // change any more.
+  { kept: Role[]; removed: Role[]; status: 'added' } | { status: 'removed' };
 
 const addOnly = async (
   member: GuildMember,
@@ -20,17 +22,18 @@ const addOnly = async (
 
   // The roles they have now, as another button may have been clicked since.
   const current = await fetchMember(guild, id);
-  const removed = otherRoleIds
+  const others = otherRoleIds
     .map((roleId) => current?.roles.cache.get(roleId))
-    .filter((other) => other !== undefined)
-    // Roles that became, for example, moderator roles are left alone.
-    .filter((other) => getRoleProblem(other, guild) === undefined);
+    .filter((other) => other !== undefined);
+  const { kept = [], removed = [] } = Object.groupBy(others, (other) =>
+    getRoleProblem(other, guild) === undefined ? 'removed' : 'kept',
+  );
 
   for (const other of removed) {
     await member.roles.remove(other, ROLE_MENU_REASON);
   }
 
-  return { removed, status: 'added' };
+  return { kept, removed, status: 'added' };
 };
 
 // Gives the member a role of a menu, or removes it if they have it. With
@@ -49,7 +52,7 @@ export const toggleRole = async (
   if (otherRoleIds.length === 0) {
     await member.roles.add(role, ROLE_MENU_REASON);
 
-    return { removed: [], status: 'added' };
+    return { kept: [], removed: [], status: 'added' };
   }
 
   // Clicks in quick succession must not leave them with two roles.

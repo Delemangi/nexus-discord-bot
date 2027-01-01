@@ -31,6 +31,7 @@ export const ROLE_MENU_REASON = 'Role menu';
 export const MODERATOR_PERMISSIONS = [
   PermissionFlagsBits.Administrator,
   PermissionFlagsBits.BanMembers,
+  PermissionFlagsBits.BypassSlowmode,
   PermissionFlagsBits.DeafenMembers,
   PermissionFlagsBits.KickMembers,
   PermissionFlagsBits.ManageChannels,
@@ -46,6 +47,7 @@ export const MODERATOR_PERMISSIONS = [
   PermissionFlagsBits.ModerateMembers,
   PermissionFlagsBits.MoveMembers,
   PermissionFlagsBits.MuteMembers,
+  PermissionFlagsBits.PinMessages,
   PermissionFlagsBits.ViewAuditLog,
   PermissionFlagsBits.ViewGuildInsights,
 ];

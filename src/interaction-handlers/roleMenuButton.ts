@@ -6,6 +6,7 @@ import {
   type ButtonInteraction,
   MessageFlags,
   PermissionFlagsBits,
+  type Role,
 } from 'discord.js';
 
 import { toggleRole } from '@/services/roleMenu.js';
@@ -14,6 +15,9 @@ import {
   parseRoleButtonId,
   parseRoleMenu,
 } from '@/utils/roleMenu.js';
+
+const listRoles = (roles: Role[]) =>
+  roles.map(({ id }) => `<@&${id}>`).join(', ');
 
 // Changes the member's roles, and returns what to tell them.
 const handleClick = async (
@@ -46,11 +50,16 @@ const handleClick = async (
     return `✅ You no longer have <@&${roleId}>.`;
   }
 
-  const replaced = result.removed.map(({ id }) => `<@&${id}>`).join(', ');
+  const replaced =
+    result.removed.length === 0
+      ? ''
+      : ` instead of ${listRoles(result.removed)}`;
+  const kept =
+    result.kept.length === 0
+      ? ''
+      : ` You also still have ${listRoles(result.kept)}, which I can't change. Please tell an admin.`;
 
-  return replaced === ''
-    ? `✅ You now have <@&${roleId}>.`
-    : `✅ You now have <@&${roleId}> instead of ${replaced}.`;
+  return `✅ You now have <@&${roleId}>${replaced}.${kept}`;
 };
 
 export class RoleMenuButtonHandler extends InteractionHandler {

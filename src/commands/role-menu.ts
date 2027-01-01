@@ -2,13 +2,33 @@ import { Command, CommandOptionsRunTypeEnum } from '@sapphire/framework';
 import {
   ApplicationCommandType,
   InteractionContextType,
+  type MessageContextMenuCommandInteraction,
   MessageFlags,
   PermissionFlagsBits,
 } from 'discord.js';
 
 import { buildRoleMenuForm } from '@/components/roleMenu.js';
 import { EDIT_ROLE_MENU_COMMAND } from '@/constants/roleMenu.js';
-import { parseRoleMenu } from '@/utils/roleMenu.js';
+import { getPermissionProblem, parseRoleMenu } from '@/utils/roleMenu.js';
+
+// Tells people who may not manage role menus why, and returns whether it did.
+const refuse = async (
+  interaction:
+    Command.ChatInputCommandInteraction | MessageContextMenuCommandInteraction,
+) => {
+  if (!interaction.inCachedGuild()) return true;
+
+  const problem = getPermissionProblem(interaction.member);
+
+  if (problem === undefined) return false;
+
+  await interaction.reply({
+    content: problem,
+    flags: [MessageFlags.Ephemeral],
+  });
+
+  return true;
+};
 
 // Both forms are answered by RoleMenuFormHandler.
 export class RoleMenuCommand extends Command {
@@ -17,8 +37,6 @@ export class RoleMenuCommand extends Command {
       ...options,
       description: 'Post a message where members can give themselves roles',
       name: 'role-menu',
-      requiredClientPermissions: [PermissionFlagsBits.ManageRoles],
-      requiredUserPermissions: [PermissionFlagsBits.ManageRoles],
       runIn: [CommandOptionsRunTypeEnum.GuildAny],
     });
   }
@@ -26,13 +44,19 @@ export class RoleMenuCommand extends Command {
   override async chatInputRun(
     interaction: Command.ChatInputCommandInteraction,
   ) {
+    if (await refuse(interaction)) return;
+
     await interaction.showModal(buildRoleMenuForm());
   }
 
   override async contextMenuRun(
     interaction: Command.ContextMenuCommandInteraction,
   ) {
-    if (!interaction.isMessageContextMenuCommand()) return;
+    if (
+      !interaction.isMessageContextMenuCommand() ||
+      (await refuse(interaction))
+    )
+      return;
 
     const { client, targetMessage } = interaction;
     const menu =

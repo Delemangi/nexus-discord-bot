@@ -3,6 +3,7 @@ import {
   type Guild,
   type GuildMember,
   type Message,
+  PermissionFlagsBits,
   type Role,
 } from 'discord.js';
 
@@ -57,6 +58,20 @@ export const parseRoleMenu = ({
         roleIds: buttons.map(({ roleId }) => roleId),
         title: embeds[0]?.title ?? '',
       };
+};
+
+// Why this person, or the bot, may not manage role menus, if so. Looks at their
+// permissions in the whole server: the ones in a channel include Manage Roles
+// for people who may only change that channel's permissions.
+export const getPermissionProblem = ({ guild, permissions }: GuildMember) => {
+  if (!permissions.has(PermissionFlagsBits.ManageRoles)) {
+    return '❌ You need the Manage Roles permission in this server.';
+  }
+
+  return guild.members.me?.permissions.has(PermissionFlagsBits.ManageRoles) ===
+    true
+    ? undefined
+    : '❌ I need the Manage Roles permission in this server.';
 };
 
 // Why members cannot give themselves this role, if so.
