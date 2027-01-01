@@ -31,7 +31,7 @@ const FORMATTING = /<#(?<channelId>\d+)>|`(?<code>[^`]+)`|\n(?:-# )?/gu;
 const NAME = 'Nexling';
 const HOME_TITLE = 'Nexling: a Discord bot for moderation and reminders';
 const DESCRIPTION =
-  'Nexling is a free, open source Discord bot with a moderation log, lockdowns, reminders, a starboard and temporary voice channels. Set it up on a website.';
+  'Nexling is a free, open source Discord bot with tickets, a moderation log, lockdowns, reminders, a starboard and temporary voice channels. Set it up on a website.';
 
 // What the page is about, for search engines. Browsers do not run it.
 const renderStructuredData = (url: string) => {
@@ -198,6 +198,10 @@ const FEATURES = [
   {
     text: 'Lock all channels of the server with one command when something goes wrong, except for the ones you choose. The permissions from before come back when it ends.',
     title: 'Lockdowns',
+  },
+  {
+    text: 'Members press a button to talk to your staff in a private thread. When a ticket is closed, the conversation can be posted in a channel for staff.',
+    title: 'Tickets',
   },
   {
     text: 'Write when you want to be reminded in plain words, such as “in 2 hours”, in your own timezone. Reminders can repeat, and be snoozed.',
