@@ -1,6 +1,6 @@
 # Privacy policy
 
-Last updated: January 1, 2027
+Last updated: January 2, 2027
 
 This policy is about the Nexling Discord bot that is run by Stefan Milev ([Delemangi](https://github.com/Delemangi) on GitHub), called "the bot" below. Its source code is public, so others can run their own copy. This policy does not cover those: ask whoever runs them.
 
@@ -67,6 +67,7 @@ The database is backed up every day, and those backups are deleted after 7 days,
 - **Anyone who can see the server's audit log** on Discord can see the reason of a lockdown.
 - **Discord**, which everything the bot sends and receives goes through. See [Discord's privacy policy](https://discord.com/privacy).
 - **Hetzner**, the company whose servers the bot runs on, in Germany. See [Hetzner's privacy policy](https://www.hetzner.com/legal/privacy-policy/).
+- **Cloudflare**, which visits to the bot's website go through, to protect it from attacks. It sees your IP address and the pages you open, and can read what the website and you send each other. What you do on Discord does not go through it. See [Cloudflare's privacy policy](https://www.cloudflare.com/privacypolicy/).
 - **The person who runs the bot**, who only looks at it to keep the bot working, to deal with abuse, or to answer a request.
 
 Data is not sold, used for ads, or shared with anyone else, unless the law requires it.

@@ -40,6 +40,8 @@ const VOICE = '300000000000000003';
 
 const LOG_IN = /Log in with Discord/u;
 const SAFE_COOKIE = /HttpOnly; Secure; SameSite=Lax/u;
+const CANONICAL = /rel="canonical"\s+href="https:\/\/dashboard\.test\/"/u;
+const STRUCTURED_DATA = /ld\+json">(?<data>[^<]+)<\/script>/u;
 const ALERT = /role="alert"/u;
 const STRICT_POLICY = /default-src 'none'/u;
 
@@ -234,6 +236,28 @@ test('asks visitors to log in', async () => {
   assert.match(home.text, LOG_IN);
   assert.equal(logo.headers.get('content-type'), 'image/svg+xml');
   assert.ok(logo.text.startsWith('<svg'));
+});
+
+test('lets search engines show only the home page', async () => {
+  const home = await send('/');
+  const missing = await send('/missing');
+  const servers = await send('/', {
+    headers: { cookie: await logIn(MANAGER) },
+  });
+  const image = await send('/og-image.png');
+  const data = STRUCTURED_DATA.exec(home.text)?.groups?.['data'] ?? '';
+
+  assert.ok(!home.text.includes('noindex'));
+  assert.match(home.text, CANONICAL);
+  assert.ok(home.text.includes(`content="${URL_BASE}/og-image.png"`));
+  assert.ok('@graph' in (JSON.parse(data) as object));
+  assert.equal(image.headers.get('content-type'), 'image/png');
+  assert.equal(missing.status, 404);
+
+  for (const { text } of [missing, servers]) {
+    assert.ok(text.includes('noindex'));
+    assert.ok(!text.includes('canonical'));
+  }
 });
 
 test('lists the servers that someone can manage, and escapes names', async () => {
