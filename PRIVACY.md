@@ -57,7 +57,7 @@ The database is backed up every day, and backups are deleted after 7 days, or la
 - **Anyone who can see the channel** can see what the bot posts in it: reminders, the starboard, and the moderation log. Servers can choose a channel for that log, where warnings, timeouts, kicks and bans are posted with their reasons. Those posts stay when a warning is deleted.
 - **Anyone who can see the server's audit log** on Discord can see the reason of a lockdown.
 - **Discord**, which everything the bot sends and receives goes through. See [Discord's privacy policy](https://discord.com/privacy).
-- **Hetzner**, the company whose servers the bot runs on. See [Hetzner's privacy policy](https://www.hetzner.com/legal/privacy-policy/).
+- **Hetzner**, the company whose servers the bot runs on, in Germany. See [Hetzner's privacy policy](https://www.hetzner.com/legal/privacy-policy/).
 - **The person who runs the bot**, who only looks at it to keep the bot working, to deal with abuse, or to answer a request.
 
 Data is not sold, used for ads, or shared with anyone else, unless the law requires it.
