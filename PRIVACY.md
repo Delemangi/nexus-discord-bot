@@ -1,0 +1,67 @@
+# Privacy policy
+
+Last updated: January 1, 2027
+
+This policy is about the Nexus Discord bot that is run by [Delemangi](https://github.com/Delemangi), called "the bot" below. Its source code is public, so others can run their own copy. This policy does not cover those: ask whoever runs them.
+
+Questions and requests: [milev.stefan@gmail.com](mailto:milev.stefan@gmail.com)
+
+## What is stored
+
+People, servers, channels and messages are stored as their Discord IDs, which are numbers.
+
+| What | When | How long |
+| --- | --- | --- |
+| Your reminders: their text, time, repeat, timezone, and the channel and server | You create one | Until they are sent or deleted. Sent ones are kept for day, so that you can snooze them |
+| Your timezone | You set it | Until you delete it |
+| Warnings, timeouts, kicks and bans: who, by whom, when, and the reason | A moderator warns someone, or a server lets the bot see its audit log | Until the server's data is deleted. Moderators can delete warnings |
+| Starboard posts: the message, its author, the number of stars, and the post | A message gets enough stars | Until the message is deleted, or the server's data is |
+| Temporary voice channels: the channel and its owner | You join the channel that makes them | Until the channel is deleted |
+| Lockdowns: who started them, the reason, and the permissions to restore, including those of single members | An administrator starts one | Until the lockdown ends |
+| Server settings | An administrator changes them | Until the server's data is deleted |
+
+When the bot is removed from a server, the data of that server is deleted after 30 days, unless the bot is added back before. What the bot posted in the server's channels stays on Discord until someone deletes it there. Reminders set in a DM, or in a channel that their owner could not write in, are kept, as they belong to their owner.
+
+## Messages
+
+The bot receives the messages of the channels it can see. It keeps recent ones in memory for about an hour, and does not store their text. It uses them for two things:
+
+- **Starboard:** a message with enough stars is copied, with its files, to the server's starboard channel on Discord. The copy is updated when the message is edited, and removed when it is deleted, as long as the bot is running at that time.
+- **`/purge`:** recent messages are searched for the ones a moderator wants to delete.
+
+Messages are never used to train AI models.
+
+## Logs
+
+To find problems and abuse, the bot logs which commands are used, by whom (username and ID), in which server, and with which options. The text of reminders, the reasons of warnings and lockdowns, and the text that `/purge` searches for are left out. Errors are logged too, and can contain IDs.
+
+Logs are not deleted after a fixed time: new ones replace the oldest ones once there are about 50 MB.
+
+## Backups
+
+The database is backed up every day, and backups are deleted after 7 days. Deleted data can stay in them until then.
+
+## Who can see it
+
+- **Members of a server**, as far as the bot's commands and posts show it. For example, moderators can see the warnings of members, and members can see the starboard.
+- **Discord**, which everything the bot sends and receives goes through. See [Discord's privacy policy](https://discord.com/privacy).
+- **The person who runs the bot**, who only looks at it to keep the bot working, to deal with abuse, or to answer a request.
+
+Data is not sold, used for ads, or shared with anyone else, unless the law requires it.
+
+## Your choices
+
+- `/my-data export` gives you a file with what is stored about you.
+- `/my-data delete` deletes your reminders and timezone, in every server.
+- For anything else, including warnings, other records of a server, or logs, or if you cannot use the commands, send an email to the address above. Include your Discord user ID. You may be asked to show that the account is yours.
+- Server owners can have the data of their server deleted right away in the same way, instead of after 30 days.
+
+Depending on where you live, the law may give you more rights, such as correcting your data or complaining to a data protection authority.
+
+## Children
+
+The bot is only for people who are old enough to use Discord in their country.
+
+## Changes
+
+Changes to this policy are published on this page, with a new date at the top. Earlier versions are in the [history of this file](https://github.com/Delemangi/nexus-discord-bot/commits/main/PRIVACY.md).

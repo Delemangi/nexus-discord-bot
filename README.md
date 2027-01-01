@@ -72,3 +72,7 @@ The bot needs the Manage Channels, Move Members, View Channel and Connect permis
 Posts are updated when the original message is edited, and removed when it is deleted.
 
 Messages from channels that people who can see the starboard may not have access to, including private threads, are never posted on it. Posts from channels that become private or NSFW later stay, but are no longer updated.
+
+## Privacy and terms
+
+The [privacy policy](PRIVACY.md) and [terms of service](TERMS.md) are for the bot that is run by the owner of this repository. If you run your own copy, write your own.
