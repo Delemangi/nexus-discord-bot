@@ -56,6 +56,7 @@ The bot needs the Manage Channels, Move Members, View Channel and Connect permis
 
 ### Configuration (Admin)
 
+- `/setup` - View what is set up in this server, what is not, and which permissions the bot misses
 - `/config temporary-voice channel channel:#channel` - Set the voice channel that members join to get their own
 - `/config temporary-voice disable` / `status` - Turn this off, or view whether it works
 - `/config modlog channel channel:#channel` - Post warnings, timeouts, kicks and bans in a channel

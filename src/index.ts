@@ -33,6 +33,8 @@ const client = new SapphireClient({
   baseUserDirectory: import.meta.dirname,
   intents: [
     GatewayIntentBits.Guilds,
+    // Emojis that are added or deleted, for the starboard.
+    GatewayIntentBits.GuildExpressions,
     // Bans, kicks and timeouts, in servers that let the bot see the audit log.
     GatewayIntentBits.GuildModeration,
     GatewayIntentBits.GuildMessages,
