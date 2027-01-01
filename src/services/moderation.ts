@@ -96,7 +96,8 @@ export const postToModlog = async (
     }
 
     const content = formatAction(action, {
-      maxReasonLength: MAX_REASON_LENGTH,
+      // Escaping can make a reason up to twice as long.
+      maxReasonLength: MAX_REASON_LENGTH * 2,
       subject: await describeUser(client, action.userId),
     });
 

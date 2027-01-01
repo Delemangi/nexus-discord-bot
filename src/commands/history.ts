@@ -1,10 +1,14 @@
 import { Command, CommandOptionsRunTypeEnum } from '@sapphire/framework';
 import {
   type AutocompleteInteraction,
+  type BaseInteraction,
   InteractionContextType,
   MessageFlags,
   PermissionFlagsBits,
+  type User,
 } from 'discord.js';
+
+import type { ModerationAction } from '@/db/schema.js';
 
 import {
   HISTORY_PAGE_SIZE,
@@ -28,7 +32,63 @@ const NO_AUDIT_LOG_NOTE =
   '\n\n⚠️ Bans, kicks and timeouts are not recorded: I need the View Audit Log permission.';
 
 const formatDate = (date: Date) =>
-  new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium' }).format(date);
+  new Intl.DateTimeFormat('en-GB', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'UTC',
+  }).format(date);
+
+// Members cannot clear their own record, except for the owner. Others can delete
+// the warnings they gave, or all of them with Manage Server.
+const canDelete = (
+  warning: ModerationAction,
+  { guild, memberPermissions, user }: BaseInteraction,
+) =>
+  (warning.userId !== user.id || user.id === guild?.ownerId) &&
+  (warning.moderatorId === user.id ||
+    memberPermissions?.has(PermissionFlagsBits.ManageGuild) === true);
+
+const handleDelete = async (
+  interaction: Command.ChatInputCommandInteraction,
+  user: User,
+  id: number,
+) => {
+  const { guildId } = interaction;
+
+  if (guildId === null) return;
+
+  const warning = getHistory(guildId, user.id).find(
+    (action) => action.id === id && action.type === MODERATION_TYPE.WARNING,
+  );
+
+  if (warning === undefined || !canDelete(warning, interaction)) {
+    await interaction.reply({
+      content:
+        warning === undefined
+          ? `❌ ${user.tag} has no such warning in this server.`
+          : '❌ You can only delete warnings you gave, or those of others with Manage Server, and never your own.',
+      flags: [MessageFlags.Ephemeral],
+    });
+    return;
+  }
+
+  await interaction.deferReply({ flags: [MessageFlags.Ephemeral] });
+
+  const deleted = deleteWarning(guildId, user.id, id);
+
+  // Before replying, which can fail.
+  if (deleted !== undefined) {
+    await postToModlog(
+      interaction.client,
+      deleted,
+      `🗑️ <@${interaction.user.id}> deleted this warning:`,
+    );
+  }
+
+  await interaction.editReply({
+    content: `✅ Deleted the warning of ${user.tag}.`,
+  });
+};
 
 export class HistoryCommand extends Command {
   constructor(context: Command.LoaderContext, options: Command.Options) {
@@ -60,9 +120,13 @@ export class HistoryCommand extends Command {
 
     await interaction.respond(
       getHistory(guildId, userId)
-        .filter(({ type }) => type === MODERATION_TYPE.WARNING)
+        .filter(
+          (action) =>
+            action.type === MODERATION_TYPE.WARNING &&
+            canDelete(action, interaction),
+        )
         .map(({ createdAt, id, reason }) => ({
-          name: `${formatDate(createdAt)}: ${reason ?? ''}`,
+          name: `#${id}, ${formatDate(createdAt)} UTC: ${reason ?? ''}`,
           value: id,
         }))
         .filter(({ name }) => name.toLowerCase().includes(query))
@@ -85,51 +149,7 @@ export class HistoryCommand extends Command {
     const warningId = options.getInteger('delete');
 
     if (warningId !== null) {
-      // Moderators cannot clear their own record.
-      if (user.id === interaction.user.id && user.id !== guild.ownerId) {
-        await interaction.reply({
-          content: '❌ You cannot delete your own warnings.',
-          flags: [MessageFlags.Ephemeral],
-        });
-        return;
-      }
-
-      const warning = getHistory(guild.id, user.id).find(
-        ({ id }) => id === warningId,
-      );
-      const canDelete =
-        warning === undefined ||
-        warning.moderatorId === interaction.user.id ||
-        interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild) ===
-          true;
-
-      if (!canDelete) {
-        await interaction.reply({
-          content:
-            '❌ Only the moderator who gave a warning, or someone with Manage Server, can delete it.',
-          flags: [MessageFlags.Ephemeral],
-        });
-        return;
-      }
-
-      const deleted = deleteWarning(guild.id, user.id, warningId);
-
-      await interaction.reply({
-        content:
-          deleted === undefined
-            ? `❌ ${user.tag} has no such warning in this server.`
-            : `✅ Deleted the warning of ${user.tag}.`,
-        flags: [MessageFlags.Ephemeral],
-      });
-
-      if (deleted !== undefined) {
-        await postToModlog(
-          interaction.client,
-          deleted,
-          `🗑️ <@${interaction.user.id}> deleted this warning:`,
-        );
-      }
-
+      await handleDelete(interaction, user, warningId);
       return;
     }
 

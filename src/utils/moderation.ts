@@ -1,5 +1,6 @@
 import {
   AuditLogEvent,
+  escapeMarkdown,
   type GuildAuditLogsEntry,
   time,
   TimestampStyles,
@@ -62,12 +63,12 @@ const getDetails = (
     return undefined;
   }
 
-  return typeof change.new === 'string'
-    ? {
-        ...base,
-        expiresAt: new Date(change.new),
-        type: MODERATION_TYPE.TIMEOUT,
-      }
+  const expiresAt =
+    typeof change.new === 'string' ? new Date(change.new) : undefined;
+
+  // A time in the past ends a timeout too.
+  return expiresAt !== undefined && expiresAt > entry.createdAt
+    ? { ...base, expiresAt, type: MODERATION_TYPE.TIMEOUT }
     : { ...base, type: MODERATION_TYPE.TIMEOUT_REMOVED };
 };
 
@@ -92,6 +93,10 @@ export const parseAuditLogEntry = (
   );
 };
 
+// A reason on one line, without formatting that could affect the text around it.
+export const formatReason = (reason: string) =>
+  escapeMarkdown(reason.replaceAll(/\s+/gu, ' ').trim(), { maskedLink: true });
+
 // What happened, optionally to whom, by whom and why, on two lines.
 export const formatAction = (
   action: ModerationAction,
@@ -102,13 +107,15 @@ export const formatAction = (
 ) => {
   const parts = [
     `**${MODERATION_LABELS[action.type]}**`,
+    // To tell warnings apart when deleting one.
+    action.type === MODERATION_TYPE.WARNING && `#${action.id}`,
     subject,
     action.moderatorId !== null && `by <@${action.moderatorId}>`,
     time(action.createdAt, TimestampStyles.LongDateShortTime),
     action.expiresAt !== null &&
       `until ${time(action.expiresAt, TimestampStyles.LongDateShortTime)}`,
   ].filter(Boolean);
-  const reason = action.reason?.replaceAll(/\s+/gu, ' ').trim() ?? '';
+  const reason = formatReason(action.reason ?? '');
 
   return `${parts.join(' · ')}\n> ${
     reason === '' ? '*No reason given*' : truncateText(reason, maxReasonLength)

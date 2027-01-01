@@ -13,6 +13,7 @@ import {
   postToModlog,
   recordAction,
 } from '@/services/moderation.js';
+import { formatReason } from '@/utils/moderation.js';
 
 // Why the moderator may not warn this member, if so.
 const getRefusal = (moderator: GuildMember, member: GuildMember | null) => {
@@ -34,7 +35,7 @@ const sendWarning = async (member: GuildMember, reason: string) => {
   try {
     await member.send({
       allowedMentions: { parse: [] },
-      content: `⚠️ You were warned in **${member.guild.name}**:\n> ${reason}`,
+      content: `⚠️ You were warned in **${member.guild.name}**:\n> ${formatReason(reason)}`,
     });
 
     return true;

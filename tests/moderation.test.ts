@@ -1,4 +1,8 @@
-import { AuditLogEvent, type GuildAuditLogsEntry } from 'discord.js';
+import {
+  AuditLogEvent,
+  type GuildAuditLogsEntry,
+  PermissionFlagsBits,
+} from 'discord.js';
 import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 
@@ -21,9 +25,9 @@ const WARNED = /^⚠️ Warned .* \*\*1\*\* warning\./u;
 const NOT_DELIVERED = /could not send them a DM/u;
 const BELOW_YOURS = /below yours/u;
 const DELETED_POST = /^🗑️ <@mod> deleted this warning:/u;
-const OWN_WARNING = /your own warnings/u;
+const NO_SUCH_WARNING = /no such warning/u;
 const LAST_PAGE = /page 12 of 12/u;
-const NOT_ISSUER = /Only the moderator who gave/u;
+const NOT_ALLOWED = /only delete warnings you gave/u;
 
 const makeEntry = (values: object) =>
   ({
@@ -99,21 +103,55 @@ const warn = async (member: null | object, posts: string[] = []) => {
   return replies[0] ?? '';
 };
 
+const suggestWarnings = async (userId: string, isManager: boolean) => {
+  const names: string[] = [];
+
+  await call(Reflect.get(HistoryCommand.prototype, 'autocompleteRun'), {
+    guild: { ownerId: 'owner' },
+    guildId: 'g',
+    memberPermissions: {
+      has: (permission: bigint) =>
+        isManager || permission === PermissionFlagsBits.ModerateMembers,
+    },
+    options: { get: () => ({ value: userId }), getFocused: () => '' },
+    respond: (choices: Array<{ name: string }>) => {
+      names.push(...choices.map(({ name }) => name));
+    },
+    user: { id: 'mod' },
+  });
+
+  return names;
+};
+
 const showHistory = async (
   warningId: null | number,
-  posts: string[] = [],
-  userId = 'u',
-  page: null | number = null,
+  {
+    canReply = true,
+    page = null,
+    posts = [],
+    userId = 'u',
+  }: {
+    canReply?: boolean;
+    page?: null | number;
+    posts?: string[];
+    userId?: string;
+  } = {},
 ) => {
   const replies: string[] = [];
 
   await call(Reflect.get(HistoryCommand.prototype, 'chatInputRun'), {
     client: makeClient(posts),
+    deferReply: () => Promise.resolve(),
+    editReply: ({ content }: { content: string }) => {
+      if (!canReply) throw new Error('Discord is down');
+      replies.push(content);
+    },
     guild: {
       id: 'g',
       members: { me: { permissions: { has: () => false } } },
       ownerId: 'owner',
     },
+    guildId: 'g',
     options: {
       getInteger: (name: string) => (name === 'page' ? page : warningId),
       getUser: () => ({ id: userId, tag: userId }),
@@ -150,6 +188,14 @@ test('recognizes moderation actions in the audit log', () => {
   assert.equal(timeout.expiresAt?.toISOString(), until);
   assert.equal(
     parse({ action: MemberUpdate, changes: [{ key, old: until }] })?.type,
+    'untimeout',
+  );
+
+  // A time in the past ends a timeout too.
+  const past = '2020-01-01T00:00:00.000Z';
+  assert.equal(
+    parse({ action: MemberUpdate, changes: [{ key, new: past, old: until }] })
+      ?.type,
     'untimeout',
   );
 
@@ -223,7 +269,8 @@ test('deletes only warnings, of this server, by someone else', async () => {
     type: 'warning',
   });
   const other = recordAction({ ...base, moderatorId: 'x', type: 'warning' });
-  const ban = recordAction({ ...base, type: 'ban' });
+  // The moderator's own, so that only its type keeps it from being deleted.
+  const ban = recordAction({ ...base, moderatorId: 'mod', type: 'ban' });
   const elsewhere = recordAction({ ...base, guildId: 'h', type: 'warning' });
   const own = recordAction({ ...base, type: 'warning', userId: 'mod' });
   assert.ok(warning);
@@ -233,16 +280,50 @@ test('deletes only warnings, of this server, by someone else', async () => {
   assert.ok(other);
   const posts: string[] = [];
 
-  await showHistory(ban.id, posts);
-  await showHistory(elsewhere.id, posts);
-  assert.match(await showHistory(other.id, posts), NOT_ISSUER);
-  assert.match(await showHistory(own.id, posts, 'mod'), OWN_WARNING);
+  assert.match(await showHistory(ban.id, { posts }), NO_SUCH_WARNING);
+  assert.match(await showHistory(elsewhere.id, { posts }), NO_SUCH_WARNING);
+  assert.match(await showHistory(other.id, { posts }), NOT_ALLOWED);
+  assert.match(
+    await showHistory(own.id, { posts, userId: 'mod' }),
+    NOT_ALLOWED,
+  );
   assert.equal(db.select().from(moderationActions).all().length, 5);
   assert.equal(posts.length, 0);
 
-  await showHistory(warning.id, posts);
+  // The deletion is posted even when the reply fails.
+  await assert.rejects(showHistory(warning.id, { canReply: false, posts }));
   assert.equal(db.select().from(moderationActions).all().length, 4);
   assert.match(posts[0] ?? '', DELETED_POST);
+});
+
+test('suggests only warnings that the moderator can delete', async () => {
+  const base = { guildId: 'g', type: 'warning', userId: 'u' } as const;
+  const given = recordAction({ ...base, moderatorId: 'mod', reason: 'spam' });
+  recordAction({ ...base, moderatorId: 'x', reason: 'spam' });
+  recordAction({ ...base, moderatorId: 'x', userId: 'mod' });
+  assert.ok(given);
+
+  const names = await suggestWarnings('u', false);
+  assert.equal(names.length, 1);
+  assert.ok(names[0]?.startsWith(`#${given.id}, `));
+
+  const allNames = await suggestWarnings('u', true);
+  assert.equal(allNames.length, 2);
+
+  const ownNames = await suggestWarnings('mod', true);
+  assert.equal(ownNames.length, 0);
+});
+
+test('shows reasons without their formatting', async () => {
+  recordAction({
+    guildId: 'g',
+    reason: '```code\n```',
+    type: 'ban',
+    userId: 'u',
+  });
+
+  const content = await showHistory(null);
+  assert.ok(!content.includes('```'));
 });
 
 test('splits long histories into pages that fit in one message', async () => {
@@ -260,17 +341,17 @@ test('splits long histories into pages that fit in one message', async () => {
       expiresAt: new Date(),
       guildId: 'g',
       moderatorId: '123456789012345678',
-      reason: 'x'.repeat(512),
+      reason: '*'.repeat(512),
       type: types[index % types.length] ?? 'ban',
       userId: 'u',
     });
   }
 
   for (let page = 1; page <= 12; page++) {
-    const content = await showHistory(null, [], 'u', page);
+    const content = await showHistory(null, { page });
     assert.ok(content.length <= MAX_MESSAGE_LENGTH, String(content.length));
   }
 
   // Pages past the end show the last one.
-  assert.match(await showHistory(null, [], 'u', 99), LAST_PAGE);
+  assert.match(await showHistory(null, { page: 99 }), LAST_PAGE);
 });
