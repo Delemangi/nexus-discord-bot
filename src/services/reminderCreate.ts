@@ -70,8 +70,6 @@ export const buildConfirmation = (
   return `${prefix}${quote}${tip}`;
 };
 
-const fail = (content: string) => ({ content, isCreated: false });
-
 // Saves a new reminder, unless the time makes no sense or the user has too many.
 // Returns what to tell the user either way.
 export const createReminder = async (
@@ -85,15 +83,15 @@ export const createReminder = async (
     recurrence?: ReminderRecurrence | undefined;
     when: string;
   },
-): Promise<{ content: string; isCreated: boolean }> => {
+) => {
   const { channelId, guildId, user } = interaction;
 
-  if (channelId === null) return fail(GENERIC_ERROR);
+  if (channelId === null) return GENERIC_ERROR;
 
   const timeZone = getUserTimeZone(user.id);
   const { date, error } = readWhen(when, timeZone);
 
-  if (date === undefined) return fail(error);
+  if (date === undefined) return error;
 
   // Reminders must not let people post where they cannot write themselves.
   let isMovedToDm: boolean;
@@ -103,13 +101,11 @@ export const createReminder = async (
   } catch (channelError) {
     logger.warn(`Failed to look up channel ${channelId}:`, channelError);
 
-    return fail(GENERIC_ERROR);
+    return GENERIC_ERROR;
   }
 
   if (getUserReminders(user.id).length >= MAX_REMINDERS_PER_USER) {
-    return fail(
-      `❌ You can have at most ${MAX_REMINDERS_PER_USER} reminders. Delete one with \`/reminder delete\` first.`,
-    );
+    return `❌ You can have at most ${MAX_REMINDERS_PER_USER} reminders. Delete one with \`/reminder delete\` first.`;
   }
 
   const reminder = db
@@ -128,13 +124,11 @@ export const createReminder = async (
     .returning()
     .get();
 
-  const content = buildConfirmation(reminder, {
+  return buildConfirmation(reminder, {
     intro: isMovedToDm
       ? "You can't write in this channel, so make sure you accept DMs from this server. I'll send you one"
       : "I'll remind you",
     timeZone,
     when,
   });
-
-  return { content, isCreated: true };
 };

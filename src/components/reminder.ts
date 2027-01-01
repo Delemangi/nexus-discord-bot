@@ -1,22 +1,9 @@
-import {
-  ActionRowBuilder,
-  ButtonBuilder,
-  ButtonStyle,
-  LabelBuilder,
-  ModalBuilder,
-  TextInputBuilder,
-  TextInputStyle,
-} from 'discord.js';
+import { ActionRowBuilder, ButtonBuilder, ButtonStyle } from 'discord.js';
 
 import type { Reminder } from '@/db/schema.js';
 
 import {
   MAX_DELETE_BUTTONS,
-  MAX_MESSAGE_REMINDER_LENGTH,
-  MAX_WHEN_LENGTH,
-  REMIND_MESSAGE_COMMAND,
-  REMIND_MESSAGE_CUSTOM_ID_PREFIX,
-  REMIND_MESSAGE_INPUT,
   SNOOZE_CUSTOM_ID_PREFIX,
   SNOOZE_OPTIONS,
 } from '@/constants/reminder.js';
@@ -70,33 +57,3 @@ export const buildSnoozeButtons = (deliveredId: number) =>
         .setStyle(ButtonStyle.Secondary),
     ),
   );
-
-// Asks when to remind someone about a message, and lets them change the text.
-export const buildRemindMessageModal = (messageId: string, text: string) =>
-  new ModalBuilder()
-    .setCustomId(`${REMIND_MESSAGE_CUSTOM_ID_PREFIX}${messageId}`)
-    .setTitle(REMIND_MESSAGE_COMMAND)
-    .addLabelComponents(
-      new LabelBuilder()
-        .setLabel('When')
-        .setDescription(
-          'Such as "in 2 hours", "tomorrow at 3pm", "next monday"',
-        )
-        .setTextInputComponent(
-          new TextInputBuilder()
-            .setCustomId(REMIND_MESSAGE_INPUT.When)
-            .setStyle(TextInputStyle.Short)
-            .setMaxLength(MAX_WHEN_LENGTH),
-        ),
-      new LabelBuilder()
-        .setLabel('Reminder')
-        .setDescription('A link to the message is added')
-        .setTextInputComponent(
-          new TextInputBuilder()
-            .setCustomId(REMIND_MESSAGE_INPUT.Text)
-            .setStyle(TextInputStyle.Short)
-            .setRequired(false)
-            .setMaxLength(MAX_MESSAGE_REMINDER_LENGTH)
-            .setValue(text),
-        ),
-    );

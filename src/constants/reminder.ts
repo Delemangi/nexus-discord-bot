@@ -58,13 +58,3 @@ export const SNOOZE_CUSTOM_ID_PREFIX = 'snooze_reminder_';
 
 // How long a delivered reminder can still be snoozed.
 export const SNOOZE_WINDOW = 24 * 60 * 60 * 1_000;
-
-// "Remind me about this" on a message. The custom ID of its form carries the
-// message's ID.
-export const REMIND_MESSAGE_COMMAND = 'Remind me about this';
-export const REMIND_MESSAGE_CUSTOM_ID_PREFIX = 'remind_message_';
-export const REMIND_MESSAGE_INPUT = { Text: 'text', When: 'when' } as const;
-
-// Leaves room for the link to the message.
-export const MAX_MESSAGE_REMINDER_LENGTH = MAX_REMINDER_LENGTH - 100;
-export const MAX_EXCERPT_LENGTH = 200;
