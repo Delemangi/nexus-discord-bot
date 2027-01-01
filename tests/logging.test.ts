@@ -29,7 +29,7 @@ test('hides reminder text in the command log', () => {
 
   assert.equal(
     formatOptions(options),
-    ' create [message:[hidden], when:in 2 hours]',
+    ' create [message:[hidden], when:[hidden]]',
   );
 });
 

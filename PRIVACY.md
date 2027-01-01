@@ -12,10 +12,10 @@ People, servers, channels and messages are stored as their Discord IDs, which ar
 
 | What | When | How long |
 | --- | --- | --- |
-| Your reminders: their text, time, repeat, timezone, and the channel and server | You create one | Until they are sent or deleted. Sent ones are kept for day, so that you can snooze them |
+| Your reminders: their text, time, repeat, timezone, and the channel and server | You create one | Until they are sent or deleted. Sent ones are kept for another day, so that you can snooze them |
 | Your timezone | You set it | Until you delete it |
-| Warnings, timeouts, kicks and bans: who, by whom, when, and the reason | A moderator warns someone, or a server lets the bot see its audit log | Until the server's data is deleted. Moderators can delete warnings |
-| Starboard posts: the message, its author, the number of stars, and the post | A message gets enough stars | Until the message is deleted, or the server's data is |
+| Warnings, and timeouts, kicks and bans, also when they are undone: who, by whom, when, and the reason | A moderator warns someone, or a server lets the bot see its audit log | Until the server's data is deleted. Moderators can delete warnings |
+| Starboard posts: the message, its author, the number of stars, and the post | A message gets enough stars | Until the bot sees that the message was deleted, or the server's data is deleted |
 | Temporary voice channels: the channel and its owner | You join the channel that makes them | Until the channel is deleted |
 | Lockdowns: who started them, the reason, and the permissions to restore, including those of single members | An administrator starts one | Until the lockdown ends |
 | Server settings | An administrator changes them | Until the server's data is deleted |
@@ -26,24 +26,27 @@ When the bot is removed from a server, the data of that server is deleted after 
 
 The bot receives the messages of the channels it can see. It keeps recent ones in memory for about an hour, and does not store their text. It uses them for two things:
 
-- **Starboard:** a message with enough stars is copied, with its files, to the server's starboard channel on Discord. The copy is updated when the message is edited, and removed when it is deleted, as long as the bot is running at that time.
+- **Starboard:** a message with enough stars is copied, with its files, to the server's starboard channel on Discord. The bot updates the copy when the message is edited, and removes it when the message is deleted. It cannot always do so, for example while it is offline, or when the whole channel is deleted. Moderators can delete copies that stay behind.
 - **`/purge`:** recent messages are searched for the ones a moderator wants to delete.
 
 Messages are never used to train AI models.
 
 ## Logs
 
-To find problems and abuse, the bot logs which commands are used, by whom (username and ID), in which server, and with which options. The text of reminders, the reasons of warnings and lockdowns, and the text that `/purge` searches for are left out. Errors are logged too, and can contain IDs.
+To find problems and abuse, the bot logs which commands are used, by whom (username and ID), in which server, and with which options. The text and time of reminders, as they were typed, the reasons of warnings and lockdowns, and the text that `/purge` searches for are left out. Errors are logged too, and can contain usernames and IDs.
 
-Logs are not deleted after a fixed time: new ones replace the oldest ones once there are about 50 MB.
+Logs are not deleted after a fixed time. In the bot's log files, new ones replace the oldest ones once there are about 50 MB. The system that the bot runs on can keep another copy, until the bot is updated.
 
 ## Backups
 
-The database is backed up every day, and backups are deleted after 7 days. Deleted data can stay in them until then.
+The database is backed up every day, and backups are deleted after 7 days, or later if the bot is offline or cannot make a new one. Deleted data can stay in them until then. If a backup has to be restored, data that was deleted after it was made comes back, and has to be deleted again.
 
 ## Who can see it
 
-- **Members of a server**, as far as the bot's commands and posts show it. For example, moderators can see the warnings of members, and members can see the starboard.
+- **Administrators of a server** can see, and delete, the reminders that you set in its channels, including their text.
+- **Moderators of a server** can see its warnings, timeouts, kicks and bans, with the reasons.
+- **Anyone who can see the channel** can see what the bot posts in it: reminders, the starboard, and the moderation log. Servers can choose a channel for that log, where warnings, timeouts, kicks and bans are posted with their reasons. Those posts stay when a warning is deleted.
+- **Anyone who can see the server's audit log** on Discord can see the reason of a lockdown.
 - **Discord**, which everything the bot sends and receives goes through. See [Discord's privacy policy](https://discord.com/privacy).
 - **The person who runs the bot**, who only looks at it to keep the bot working, to deal with abuse, or to answer a request.
 
@@ -51,7 +54,7 @@ Data is not sold, used for ads, or shared with anyone else, unless the law requi
 
 ## Your choices
 
-- `/my-data export` gives you a file with what is stored about you.
+- `/my-data export` gives you a file with what is stored about you. It leaves out other people, and the reasons of timeouts, kicks and bans.
 - `/my-data delete` deletes your reminders and timezone, in every server.
 - For anything else, including warnings, other records of a server, or logs, or if you cannot use the commands, send an email to the address above. Include your Discord user ID. You may be asked to show that the account is yours.
 - Server owners can have the data of their server deleted right away in the same way, instead of after 30 days.

@@ -4,9 +4,9 @@ import {
 } from 'discord.js';
 import { format } from 'winston';
 
-// Options holding personal text, such as what a reminder is about, why someone
-// was warned, or which messages to delete. PRIVACY.md says they are not logged.
-const PRIVATE_OPTIONS = new Set(['contains', 'message', 'reason']);
+// Options holding personal text, such as what a reminder is about or when,
+// why someone was warned, or which messages to delete. PRIVACY.md says they are not logged.
+const PRIVATE_OPTIONS = new Set(['contains', 'message', 'reason', 'when']);
 
 export const formatOptions = (
   opts: readonly CommandInteractionOption[],
