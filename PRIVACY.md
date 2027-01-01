@@ -2,7 +2,7 @@
 
 Last updated: January 1, 2027
 
-This policy is about the Nexus Discord bot that is run by [Delemangi](https://github.com/Delemangi), called "the bot" below. Its source code is public, so others can run their own copy. This policy does not cover those: ask whoever runs them.
+This policy is about the Nexus Discord bot that is run by Stefan Milev ([Delemangi](https://github.com/Delemangi) on GitHub), called "the bot" below. Its source code is public, so others can run their own copy. This policy does not cover those: ask whoever runs them.
 
 Questions and requests: [milev.stefan@gmail.com](mailto:milev.stefan@gmail.com)
 
@@ -21,6 +21,15 @@ People, servers, channels and messages are stored as their Discord IDs, which ar
 | Server settings | An administrator changes them | Until the server's data is deleted |
 
 When the bot is removed from a server, the data of that server is deleted after 30 days, unless the bot is added back before. What the bot posted in the server's channels stays on Discord until someone deletes it there. Reminders set in a DM, or in a channel that their owner could not write in, are kept, as they belong to their owner.
+
+## Why it may be used
+
+Under the GDPR, there has to be a legal basis for using personal data:
+
+- **To provide what you asked for**, under the [terms of service](TERMS.md): your reminders, timezone and temporary voice channels.
+- **Legitimate interests:** servers need to moderate, to lock their channels, and to show popular messages, and the bot has to be kept working and safe from abuse. This covers moderation records, lockdowns, the starboard, server settings, logs and backups.
+
+No decisions about you are made automatically from this data.
 
 ## Messages
 
@@ -48,6 +57,7 @@ The database is backed up every day, and backups are deleted after 7 days, or la
 - **Anyone who can see the channel** can see what the bot posts in it: reminders, the starboard, and the moderation log. Servers can choose a channel for that log, where warnings, timeouts, kicks and bans are posted with their reasons. Those posts stay when a warning is deleted.
 - **Anyone who can see the server's audit log** on Discord can see the reason of a lockdown.
 - **Discord**, which everything the bot sends and receives goes through. See [Discord's privacy policy](https://discord.com/privacy).
+- **Hetzner**, the company whose servers the bot runs on. See [Hetzner's privacy policy](https://www.hetzner.com/legal/privacy-policy/).
 - **The person who runs the bot**, who only looks at it to keep the bot working, to deal with abuse, or to answer a request.
 
 Data is not sold, used for ads, or shared with anyone else, unless the law requires it.
@@ -59,7 +69,14 @@ Data is not sold, used for ads, or shared with anyone else, unless the law requi
 - For anything else, including warnings, other records of a server, or logs, or if you cannot use the commands, send an email to the address above. Include your Discord user ID. You may be asked to show that the account is yours.
 - Server owners can have the data of their server deleted right away in the same way, instead of after 30 days.
 
-Depending on where you live, the law may give you more rights, such as correcting your data or complaining to a data protection authority.
+Under the GDPR and similar laws, you can also ask, by email, to:
+
+- see or get a copy of your data
+- correct it
+- delete it, or limit how it is used
+- object to uses that are based on legitimate interests
+
+You can also complain to the data protection authority of the country you live in.
 
 ## Children
 
