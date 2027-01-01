@@ -1,0 +1,46 @@
+import { ChannelType, PermissionFlagsBits } from 'discord.js';
+
+export const DEFAULT_DASHBOARD_PORT = 3_000;
+
+// People have to log in again after this long, or when the bot restarts.
+export const SESSION_LIFETIME = 24 * 60 * 60 * 1_000;
+export const MAX_SESSIONS = 10_000;
+
+// How long someone can take to log in at Discord.
+export const LOGIN_LIFETIME = 10 * 60 * 1_000;
+
+// Every page asks Discord who the visitor is in a server, and every login asks
+// it for their account, so both are limited to this many a minute: pages for
+// each person, logins for everyone together.
+export const MAX_PAGES_PER_MINUTE = 60;
+export const MAX_LOGINS_PER_MINUTE = 120;
+
+export const DISCORD_TIMEOUT = 10_000;
+
+// Enough for a server's 500 channels to all be ignored.
+export const MAX_FORM_SIZE = 64 * 1_024;
+
+export const IGNORABLE_CHANNEL_TYPES = [
+  ChannelType.GuildText,
+  ChannelType.GuildAnnouncement,
+  ChannelType.GuildForum,
+  ChannelType.GuildVoice,
+  ChannelType.GuildStageVoice,
+] as const;
+
+// What the bot asks for when it is added from the dashboard: enough for
+// everything but lockdowns, which need Administrator.
+export const INVITE_PERMISSIONS = [
+  PermissionFlagsBits.AttachFiles,
+  PermissionFlagsBits.Connect,
+  PermissionFlagsBits.EmbedLinks,
+  PermissionFlagsBits.ManageChannels,
+  PermissionFlagsBits.ManageMessages,
+  PermissionFlagsBits.ModerateMembers,
+  PermissionFlagsBits.MoveMembers,
+  PermissionFlagsBits.ReadMessageHistory,
+  PermissionFlagsBits.SendMessages,
+  PermissionFlagsBits.SendMessagesInThreads,
+  PermissionFlagsBits.ViewAuditLog,
+  PermissionFlagsBits.ViewChannel,
+];
