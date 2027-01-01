@@ -10,6 +10,7 @@ import {
   MAX_BULK_DELETE,
   MAX_PURGE_FILTER_LENGTH,
   MIN_BULK_DELETE,
+  PURGE_PERMISSIONS,
 } from '@/constants/purge.js';
 import { logger } from '@/logger/index.js';
 import { selectMessagesToPurge } from '@/utils/purge.js';
@@ -20,7 +21,7 @@ export class PurgeCommand extends Command {
       ...options,
       description: 'Bulk delete messages from the channel',
       name: 'purge',
-      requiredClientPermissions: [PermissionFlagsBits.ManageMessages],
+      requiredClientPermissions: PURGE_PERMISSIONS,
       requiredUserPermissions: [PermissionFlagsBits.ManageMessages],
       runIn: [CommandOptionsRunTypeEnum.GuildAny],
     });

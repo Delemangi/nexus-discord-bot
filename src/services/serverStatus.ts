@@ -1,17 +1,21 @@
 import { ChannelType, type Guild, PermissionFlagsBits } from 'discord.js';
 import { eq } from 'drizzle-orm';
 
+import { PURGE_PERMISSIONS } from '@/constants/purge.js';
 import { db } from '@/db/index.js';
 import { guildConfig } from '@/db/schema.js';
 import {
   getMissingVoicePermissions,
   getVoiceHubId,
 } from '@/services/temporaryVoice.js';
+import { getCustomEmojiId } from '@/utils/emoji.js';
 
 const STARBOARD_PERMISSIONS = [
   PermissionFlagsBits.ViewChannel,
   PermissionFlagsBits.SendMessages,
   PermissionFlagsBits.AttachFiles,
+  // For messages of bots, whose embeds are copied.
+  PermissionFlagsBits.EmbedLinks,
   PermissionFlagsBits.ReadMessageHistory,
 ];
 
@@ -48,7 +52,8 @@ export const getMissingStarboardPermissions = (
 ) => getMissingPermissions(guild, channelId, STARBOARD_PERMISSIONS);
 
 export const describeStarboard = (guild: Guild) => {
-  const channelId = getConfig(guild.id)?.starboardChannelId ?? undefined;
+  const config = getConfig(guild.id);
+  const channelId = config?.starboardChannelId ?? undefined;
 
   if (channelId === undefined) {
     return '❌ The starboard is off. Use `/config starboard channel` to choose where starred messages are posted.';
@@ -56,6 +61,12 @@ export const describeStarboard = (guild: Guild) => {
 
   if (!guild.channels.cache.has(channelId)) {
     return '❌ The starboard channel was deleted. Use `/config starboard channel` to set another.';
+  }
+
+  const emojiId = getCustomEmojiId(config?.starboardEmoji ?? '');
+
+  if (emojiId !== undefined && !guild.emojis.cache.has(emojiId)) {
+    return '❌ The starboard emoji was deleted, so nobody can star messages. Use `/config starboard emoji` to set another.';
   }
 
   const missing = getMissingStarboardPermissions(guild, channelId);
@@ -118,22 +129,25 @@ export const describeVoiceHub = (guild: Guild) => {
 };
 
 // What commands refuse to run without.
-const COMMAND_PERMISSIONS = [
-  ['/lockdown', PermissionFlagsBits.Administrator],
-  ['/purge', PermissionFlagsBits.ManageMessages],
-  ['/timeout', PermissionFlagsBits.ModerateMembers],
-] as const;
+const COMMAND_PERMISSIONS: Array<[command: string, permissions: bigint[]]> = [
+  ['/lockdown', [PermissionFlagsBits.Administrator]],
+  ['/purge', PURGE_PERMISSIONS],
+  ['/timeout', [PermissionFlagsBits.ModerateMembers]],
+];
+
+const CHANNEL_NOTE =
+  '\n-# Permissions of a channel can still allow or refuse `/purge` there.';
 
 export const describeCommands = (guild: Guild) => {
   const { me } = guild.members;
-  const problems = COMMAND_PERMISSIONS.map(([command, permission]) => ({
+  const problems = COMMAND_PERMISSIONS.map(([command, permissions]) => ({
     command,
-    missing: me?.permissions.missing(permission) ?? [],
+    missing: me?.permissions.missing(permissions) ?? [],
   }))
     .filter(({ missing }) => missing.length > 0)
     .map(({ command, missing }) => `\`${command}\` (${missing.join(', ')})`);
 
   return problems.length > 0
-    ? `⚠️ These need server permissions that I do not have: ${problems.join(', ')}.`
-    : '✅ I have the server permissions that all commands need.';
+    ? `⚠️ These need server permissions that I do not have: ${problems.join(', ')}.${CHANNEL_NOTE}`
+    : `✅ I have the server permissions that all commands need.${CHANNEL_NOTE}`;
 };

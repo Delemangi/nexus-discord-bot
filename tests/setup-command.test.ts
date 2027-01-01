@@ -21,6 +21,7 @@ const runSetup = async (names: PermissionsString[], channelIds: string[]) => {
   const me = { permissions };
   const guild = {
     channels: { cache: new Map<string, object>() },
+    emojis: { cache: new Map() },
     id: 'g',
     members: { me },
   };
@@ -99,14 +100,29 @@ test('lists missing permissions', async () => {
   for (const part of [
     'SendMessages',
     'AttachFiles',
+    'EmbedLinks',
     'MoveMembers',
     'View Audit Log',
     '`/lockdown` (Administrator)',
-    '`/purge` (ManageMessages)',
+    '`/purge` (ManageMessages, ReadMessageHistory)',
     '`/timeout` (ModerateMembers)',
   ]) {
     assert.ok(reply.includes(part), part);
   }
   assert.ok(!reply.includes('✅'));
   assert.ok(reply.length <= MAX_MESSAGE_LENGTH);
+});
+
+test('finds a deleted starboard emoji', async () => {
+  db.insert(guildConfig)
+    .values({
+      guildId: 'g',
+      starboardChannelId: 'stars',
+      starboardEmoji: '<:gold:123456789012345678>',
+    })
+    .run();
+
+  const reply = await runSetup(['Administrator'], ['stars']);
+
+  assert.ok(reply.includes('emoji was deleted'));
 });
