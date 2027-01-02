@@ -8,6 +8,7 @@ import {
 import { MAX_MESSAGE_LENGTH } from '@/constants/discord.js';
 import {
   describeCommands,
+  describeMessageLog,
   describeModlog,
   describeStarboard,
   describeTickets,
@@ -36,6 +37,7 @@ export class SetupCommand extends Command {
       '🛠️ **Setup**',
       `**Starboard**\n${describeStarboard(guild)}`,
       `**Moderation log**\n${describeModlog(guild)}`,
+      `**Message log**\n${describeMessageLog(guild)}`,
       `**Temporary voice channels**\n${describeVoiceHub(guild)}`,
       `**Tickets**\n${describeTickets(guild)}`,
       `**Commands**\n${describeCommands(guild)}`,

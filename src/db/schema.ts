@@ -53,6 +53,8 @@ export const guildConfig = sqliteTable('guild_config', {
     .notNull()
     .$defaultFn(() => new Date()),
   guildId: text('guild_id').primaryKey(),
+  // Where edited and deleted messages are posted; null for nowhere.
+  messageLogChannelId: text('message_log_channel_id'),
   // Where moderation actions are posted; null for nowhere.
   modlogChannelId: text('modlog_channel_id'),
   starboardChannelId: text('starboard_channel_id'),

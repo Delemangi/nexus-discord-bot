@@ -25,7 +25,7 @@ import {
   starboardMessages,
 } from '@/db/schema.js';
 import { logger } from '@/logger/index.js';
-import { isPrivateFrom } from '@/utils/channels.js';
+import { isNsfwChannel, isPrivateFrom } from '@/utils/channels.js';
 import { isSameEmoji } from '@/utils/emoji.js';
 import { truncateText } from '@/utils/messages.js';
 
@@ -84,11 +84,6 @@ const isGoneError = (error: unknown) =>
 const isTooLargeError = (error: unknown) =>
   isDiscordError(error, RESTJSONErrorCodes.RequestEntityTooLarge) ||
   (error instanceof HTTPError && error.status === 413);
-
-const isNsfwChannel = (channel: GuildTextBasedChannel) =>
-  channel.isThread()
-    ? (channel.parent?.nsfw ?? false)
-    : 'nsfw' in channel && channel.nsfw;
 
 const getEntry = (guildId: string, messageId: string) =>
   db

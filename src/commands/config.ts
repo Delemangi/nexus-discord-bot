@@ -7,6 +7,7 @@ import {
   PermissionFlagsBits,
   type SlashCommandChannelOption,
   type SlashCommandIntegerOption,
+  type SlashCommandSubcommandGroupBuilder,
 } from 'discord.js';
 
 import { buildOpenButton } from '@/components/ticket.js';
@@ -24,12 +25,15 @@ import {
   saveSettings,
   unignoreChannels,
 } from '@/services/guildSettings.js';
+import { setMessageLogChannel } from '@/services/messageLog.js';
 import {
+  describeMessageLog,
   describeModlog,
   describeStarboard,
   describeTickets,
   describeVoiceHub,
   getAuditLogNote,
+  getMessageLogProblem,
   getMissingModlogPermissions,
   getMissingStarboardPermissions,
   getMissingTicketPermissions,
@@ -66,6 +70,33 @@ const configureCountOption = (option: SlashCommandIntegerOption) =>
     .setMaxValue(MAX_STARBOARD_THRESHOLD)
     .setRequired(true);
 
+const buildMessageLogGroup = (group: SlashCommandSubcommandGroupBuilder) =>
+  group
+    .setName('message-log')
+    .setDescription('Configure where edited and deleted messages are posted')
+    .addSubcommand((subcommand) =>
+      subcommand
+        .setName('channel')
+        .setDescription('Post edited and deleted messages in a channel')
+        .addChannelOption((option) =>
+          option
+            .setName('channel')
+            .setDescription('A channel that only staff can see')
+            .addChannelTypes(ChannelType.GuildText)
+            .setRequired(true),
+        ),
+    )
+    .addSubcommand((subcommand) =>
+      subcommand
+        .setName('disable')
+        .setDescription('Stop posting edited and deleted messages'),
+    )
+    .addSubcommand((subcommand) =>
+      subcommand
+        .setName('status')
+        .setDescription('View where edited and deleted messages are posted'),
+    );
+
 export class ConfigCommand extends Subcommand {
   constructor(context: Subcommand.LoaderContext, options: Subcommand.Options) {
     super(context, {
@@ -99,6 +130,15 @@ export class ConfigCommand extends Subcommand {
         },
         {
           entries: [
+            { chatInputRun: 'chatInputMessageLogChannel', name: 'channel' },
+            { chatInputRun: 'chatInputMessageLogDisable', name: 'disable' },
+            { chatInputRun: 'chatInputMessageLogStatus', name: 'status' },
+          ],
+          name: 'message-log',
+          type: 'group',
+        },
+        {
+          entries: [
             { chatInputRun: 'chatInputVoiceChannel', name: 'channel' },
             { chatInputRun: 'chatInputVoiceDisable', name: 'disable' },
             { chatInputRun: 'chatInputVoiceStatus', name: 'status' },
@@ -120,6 +160,54 @@ export class ConfigCommand extends Subcommand {
           type: 'group',
         },
       ],
+    });
+  }
+
+  async chatInputMessageLogChannel(
+    interaction: Subcommand.ChatInputCommandInteraction,
+  ) {
+    const { id } = interaction.options.getChannel('channel', true);
+    const { guild } = interaction;
+    if (!guild) return;
+
+    const problem = getMessageLogProblem(guild, id);
+
+    if (problem === undefined) {
+      setMessageLogChannel(guild.id, id);
+    }
+
+    await interaction.reply({
+      content:
+        problem ??
+        `✅ Messages that are edited or deleted will be posted in <#${id}>, for up to a day after they were sent. I only know messages from now on. Messages from channels that some people who can see <#${id}> cannot see are left out. Tell your members about it.`,
+      flags: [MessageFlags.Ephemeral],
+    });
+  }
+
+  async chatInputMessageLogDisable(
+    interaction: Subcommand.ChatInputCommandInteraction,
+  ) {
+    const { guildId } = interaction;
+    if (!guildId) return;
+
+    setMessageLogChannel(guildId, null);
+
+    await interaction.reply({
+      content:
+        '✅ Edited and deleted messages are no longer posted. What was posted before stays until you delete it.',
+      flags: [MessageFlags.Ephemeral],
+    });
+  }
+
+  async chatInputMessageLogStatus(
+    interaction: Subcommand.ChatInputCommandInteraction,
+  ) {
+    const { guild } = interaction;
+    if (!guild) return;
+
+    await interaction.reply({
+      content: `📋 **Message Log**\n\n${describeMessageLog(guild)}`,
+      flags: [MessageFlags.Ephemeral],
     });
   }
 
@@ -519,6 +607,7 @@ export class ConfigCommand extends Subcommand {
                 .setDescription('View where moderation actions are posted'),
             ),
         )
+        .addSubcommandGroup(buildMessageLogGroup)
         .addSubcommandGroup((group) =>
           group
             .setName('temporary-voice')

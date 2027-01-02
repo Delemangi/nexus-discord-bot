@@ -85,6 +85,16 @@ Members open a ticket with a button to talk to the staff in private. Each ticket
 
 The bot needs the View Channel, Send Messages, Create Private Threads, Send Messages in Threads, Manage Threads and Read Message History permissions in that channel. It also has to be able to mention the staff role: allow anyone to mention it, or give the bot Mention Everyone. Members with Manage Threads can see every ticket, as Discord lets them see all private threads.
 
+### Message log
+
+Shows staff what a message said before it was edited or deleted, which Discord does not. It is off until an admin chooses a channel, and refuses channels that everyone in the server can see. It leaves out messages from channels that someone who can see the log cannot see, from private threads, such as tickets, and from bots. Messages from age-restricted channels are only shown if the log is age-restricted too.
+
+Messages are only kept in memory, for up to a day and at most 1,000 in each server. So changes of older messages, and of ones from before the bot last restarted, are not shown. It does not say who deleted a message: Discord's audit log does, when it was not the author.
+
+When many messages are changed at once, they are posted together as a file. If changes of more than 1,000 messages wait, the log says how many it left out. Choosing another channel, or turning the log off, makes the bot forget the messages it kept.
+
+The bot needs the View Channel, Send Messages and Attach Files permissions in that channel.
+
 ### Configuration (Admin)
 
 - `/setup` - View what is set up in this server, what is not, and which permissions the bot misses
@@ -92,6 +102,8 @@ The bot needs the View Channel, Send Messages, Create Private Threads, Send Mess
 - `/config temporary-voice disable` / `status` - Turn this off, or view whether it works
 - `/config modlog channel channel:#channel` - Post warnings, timeouts, kicks and bans in a channel
 - `/config modlog disable` / `status` - Stop posting them, or view where they are posted
+- `/config message-log channel channel:#channel` - Post what messages said before they were edited or deleted, in a channel that not everyone can see
+- `/config message-log disable` / `status` - Stop posting them, or view where they are posted
 - `/config tickets channel channel:#channel role:@role` - Post a button to open tickets in a channel, and set the role that answers them
 - `/config tickets transcripts [channel]` - Post the conversations of closed tickets in a channel that not everyone can see (empty to stop)
 - `/config tickets disable` / `status` - Stop people from opening tickets, or view whether they can

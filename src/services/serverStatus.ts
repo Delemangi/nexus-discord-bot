@@ -3,8 +3,8 @@ import { eq } from 'drizzle-orm';
 
 import { PURGE_PERMISSIONS } from '@/constants/purge.js';
 import {
+  STAFF_CHANNEL_PERMISSIONS,
   TICKET_PERMISSIONS,
-  TRANSCRIPT_PERMISSIONS,
 } from '@/constants/tickets.js';
 import { db } from '@/db/index.js';
 import { guildConfig } from '@/db/schema.js';
@@ -139,32 +139,59 @@ export const describeVoiceHub = (guild: Guild) => {
 export const getMissingTicketPermissions = (guild: Guild, channelId: string) =>
   getMissingPermissions(guild, channelId, TICKET_PERMISSIONS);
 
-// Why conversations of tickets cannot be posted in a channel, if so. They are
-// private, so never in one that the whole server can see.
-export const getTranscriptProblem = (guild: Guild, channelId: string) => {
+type StaffChannelTexts = { deleted: string; reason: string };
+
+// Why something for staff cannot be posted in a channel, if so. Never in one
+// that the whole server can see.
+const getStaffChannelProblem = (
+  guild: Guild,
+  channelId: string,
+  { deleted, reason }: StaffChannelTexts,
+) => {
   const channel = guild.channels.cache.get(channelId);
 
-  if (channel === undefined) {
-    return '❌ The channel for conversations was deleted. Use `/config tickets transcripts` to set another.';
-  }
+  if (channel === undefined) return deleted;
 
   if (
     channel
       .permissionsFor(guild.roles.everyone)
       .has(PermissionFlagsBits.ViewChannel)
   ) {
-    return `❌ Everyone in this server can see <#${channelId}>. Conversations of tickets are private, so choose a channel that only staff can see.`;
+    return `❌ Everyone in this server can see <#${channelId}>. ${reason}, so choose a channel that only staff can see.`;
   }
 
   const missing = getMissingPermissions(
     guild,
     channelId,
-    TRANSCRIPT_PERMISSIONS,
+    STAFF_CHANNEL_PERMISSIONS,
   );
 
   return missing.length > 0
     ? `❌ I need these permissions in <#${channelId}>: ${missing.join(', ')}.`
     : undefined;
+};
+
+export const getTranscriptProblem = (guild: Guild, channelId: string) =>
+  getStaffChannelProblem(guild, channelId, {
+    deleted:
+      '❌ The channel for conversations was deleted. Use `/config tickets transcripts` to set another.',
+    reason: 'Conversations of tickets are private',
+  });
+
+export const getMessageLogProblem = (guild: Guild, channelId: string) =>
+  getStaffChannelProblem(guild, channelId, {
+    deleted:
+      '❌ The channel for edited and deleted messages was deleted. Use `/config message-log channel` to set another.',
+    reason: 'Deleted messages are not for everyone',
+  });
+
+export const describeMessageLog = (guild: Guild) => {
+  const channelId = getConfig(guild.id)?.messageLogChannelId ?? undefined;
+
+  return channelId === undefined
+    ? '❌ Edited and deleted messages are not posted anywhere. Use `/config message-log channel` to set a channel.'
+    : (getMessageLogProblem(guild, channelId) ??
+        `✅ Edited and deleted messages are posted in <#${channelId}>.`);
 };
 
 // Why people cannot open tickets, if so.

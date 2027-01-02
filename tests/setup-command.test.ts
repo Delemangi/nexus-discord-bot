@@ -15,6 +15,8 @@ import { requireTestDatabase } from './helpers.js';
 
 requireTestDatabase();
 
+const EVERYONE = { id: 'g' };
+
 // Runs /setup in a server where the bot has these permissions everywhere.
 const runSetup = async (names: PermissionsString[], channelIds: string[]) => {
   const permissions = new PermissionsBitField(names);
@@ -24,7 +26,10 @@ const runSetup = async (names: PermissionsString[], channelIds: string[]) => {
     emojis: { cache: new Map() },
     id: 'g',
     members: { me },
-    roles: { cache: new Map([['staff', { mentionable: true }]]) },
+    roles: {
+      cache: new Map([['staff', { mentionable: true }]]),
+      everyone: EVERYONE,
+    },
   };
 
   for (const id of channelIds) {
@@ -33,7 +38,8 @@ const runSetup = async (names: PermissionsString[], channelIds: string[]) => {
       id,
       parent: null,
       permissionOverwrites: { cache: [] },
-      permissionsFor: () => permissions,
+      permissionsFor: (who: unknown) =>
+        who === EVERYONE ? new PermissionsBitField() : permissions,
       type: ChannelType.GuildVoice,
     });
   }
@@ -62,15 +68,22 @@ beforeEach(() => {
 test('says how to set up what is off', async () => {
   const reply = await runSetup(['Administrator'], []);
 
-  for (const command of ['starboard', 'modlog', 'temporary-voice', 'tickets']) {
+  for (const command of [
+    'starboard',
+    'modlog',
+    'message-log',
+    'temporary-voice',
+    'tickets',
+  ]) {
     assert.ok(reply.includes(`\`/config ${command} channel\``));
   }
-  assert.equal(count(reply, '❌'), 4);
+  assert.equal(count(reply, '❌'), 5);
   assert.equal(count(reply, '✅'), 1);
 });
 
 test('confirms what works, and finds deleted channels', async () => {
   const channels = {
+    messageLogChannelId: 'staff-log',
     modlogChannelId: 'log',
     starboardChannelId: 'stars',
     ticketChannelId: 'help',
@@ -83,12 +96,12 @@ test('confirms what works, and finds deleted channels', async () => {
 
   const working = await runSetup(
     ['Administrator'],
-    ['log', 'stars', 'hub', 'help'],
+    ['log', 'stars', 'hub', 'help', 'staff-log'],
   );
-  assert.equal(count(working, '✅'), 5);
+  assert.equal(count(working, '✅'), 6);
 
   const deleted = await runSetup(['Administrator'], []);
-  assert.equal(count(deleted, 'was deleted'), 4);
+  assert.equal(count(deleted, 'was deleted'), 5);
 });
 
 test('lists missing permissions', async () => {
