@@ -13,7 +13,7 @@ import { MAX_MESSAGE_LENGTH } from '@/constants/discord.js';
 import {
   MAX_MESSAGE_LOG_FILE_SIZE,
   MAX_SINGLE_POSTS,
-  MAX_WAITING_CHANGES,
+  MAX_WAITING_MESSAGES,
   MESSAGE_LOG_SWEEP_INTERVAL,
 } from '@/constants/messageLog.js';
 import { logger } from '@/logger/index.js';
@@ -32,6 +32,8 @@ type Change = {
   fileText: string;
   isEdit: boolean;
   makePost: () => MessageCreateOptions;
+  // How many messages it is about.
+  messageCount: number;
   sourceId: string;
 };
 
@@ -133,7 +135,13 @@ export const rememberMessage = (message: Message) => {
   memory.add(guild.id, toRemembered(message));
 };
 
-const prefixLines = (text: string) => `> ${text.replaceAll('\n', '\n> ')}`;
+// Everything that some programs show as a new line: separators, and control
+// characters other than tabs.
+const LINE_BREAKS =
+  /\r\n|[\p{Line_Separator}\p{Paragraph_Separator}]|[^\P{Control}\t]/gu;
+
+const prefixLines = (text: string) =>
+  `> ${text.replaceAll(LINE_BREAKS, '\n> ')}`;
 
 // Shown as it was written, so that links cannot hide where they go.
 const quote = (text: string) =>
@@ -207,6 +215,9 @@ const joinChanges = (changes: Change[]) => {
 // others are on their way.
 const postNext = async (guild: Guild, queue: Queue, sourceId: string) => {
   const logChannel = getLogChannel(guild);
+  // Changes that are added while checking need a check of their own, as the
+  // permissions may be different by then.
+  const checked = new Set(queue.changes);
   const isShown =
     logChannel !== undefined && (await canShow(guild, sourceId, logChannel));
 
@@ -220,7 +231,7 @@ const postNext = async (guild: Guild, queue: Queue, sourceId: string) => {
 
   // Only those from the same channel, as that decides who may see them.
   const changes = queue.changes.filter(
-    (change) => change.sourceId === sourceId,
+    (change) => change.sourceId === sourceId && checked.has(change),
   );
   const { count, text } =
     changes.length > MAX_SINGLE_POSTS
@@ -240,9 +251,6 @@ const postNext = async (guild: Guild, queue: Queue, sourceId: string) => {
           content: `📄 ${count} changes in <#${sourceId}> in a short time`,
           files: [makeFile(text)],
         };
-  const { dropped } = queue;
-
-  queue.dropped = 0;
 
   await logChannel.send({
     ...post,
@@ -250,11 +258,21 @@ const postNext = async (guild: Guild, queue: Queue, sourceId: string) => {
     flags: [MessageFlags.SuppressEmbeds],
   });
 
-  if (dropped > 0) {
-    await logChannel.send({
-      content: `⚠️ ${dropped} more changes are not shown, as there were too many at once.`,
-    });
+  const { dropped } = queue;
+
+  // Again, as posting takes a while.
+  if (
+    dropped === 0 ||
+    queues.get(guild.id) !== queue ||
+    getLogChannel(guild)?.id !== logChannel.id
+  ) {
+    return;
   }
+
+  queue.dropped = 0;
+  await logChannel.send({
+    content: `⚠️ ${dropped} more messages are not shown, as there were too many at once.`,
+  });
 };
 
 // Posts one after another until none are left. Never throws, as nobody is
@@ -290,13 +308,19 @@ const addChange = (guild: Guild, change: Change) => {
 
   queue.changes.push(change);
 
-  if (queue.changes.length <= MAX_WAITING_CHANGES) return;
+  let waiting = 0;
+  for (const { messageCount } of queue.changes) waiting += messageCount;
 
-  // Edits first, so that they cannot be used to hide a deletion.
-  const edit = queue.changes.findIndex(({ isEdit }) => isEdit);
+  while (waiting > MAX_WAITING_MESSAGES) {
+    // Edits first, so that they cannot be used to hide a deletion.
+    const edit = queue.changes.findIndex(({ isEdit }) => isEdit);
+    const [dropped] = queue.changes.splice(Math.max(edit, 0), 1);
 
-  queue.changes.splice(Math.max(edit, 0), 1);
-  queue.dropped++;
+    if (dropped === undefined) return;
+
+    waiting -= dropped.messageCount;
+    queue.dropped += dropped.messageCount;
+  }
 };
 
 // Messages that were not remembered are left out, as there is nothing to show:
@@ -335,6 +359,7 @@ export const logEdit = (message: Message | PartialMessage) => {
         `**Before**\n${quote(before.text)}\n**After**\n${quote(after.text)}`,
         fileText,
       ),
+    messageCount: 1,
     sourceId: before.sourceId,
   });
 };
@@ -357,6 +382,7 @@ export const logDeletion = (guild: Guild, messageId: string) => {
         quote(message.text),
         fileText,
       ),
+    messageCount: 1,
     sourceId: message.sourceId,
   });
 };
@@ -391,6 +417,7 @@ export const logBulkDeletion = (
       content: `🗑️ ${messageIds.length} messages in <#${channelId}> were deleted at once${note}`,
       files: [makeFile(fileText)],
     }),
+    messageCount: messages.length,
     sourceId: first.sourceId,
   });
 };

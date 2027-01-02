@@ -3,6 +3,7 @@ import {
   Collection,
   type Guild,
   type Message,
+  OverwriteType,
   PermissionsBitField,
   type PermissionsString,
 } from 'discord.js';
@@ -12,7 +13,7 @@ import { setImmediate } from 'node:timers/promises';
 
 import {
   MAX_SINGLE_POSTS,
-  MAX_WAITING_CHANGES,
+  MAX_WAITING_MESSAGES,
   MESSAGE_LOG_LIFETIME,
 } from '@/constants/messageLog.js';
 import { db } from '@/db/index.js';
@@ -328,12 +329,12 @@ test('groups changes by channel, and drops edits before deletions', async () => 
     rememberMessage(makeMessage(guild, `e${index}`, place));
   }
   rememberMessage(
-    makeMessage(guild, 'bad', { content: 'Deleted: [fake]\nAfter:' }),
+    makeMessage(guild, 'bad', { content: 'Deleted: [fake]\r\u{2028}After:' }),
   );
   logDeletion(guild, 'bad');
 
   // Edits of two channels in turn.
-  for (let edit = 0; edit < MAX_WAITING_CHANGES + 9; edit++) {
+  for (let edit = 0; edit < MAX_WAITING_MESSAGES + 9; edit++) {
     const index = edit % places.length;
     logEdit(
       makeMessage(guild, `e${index}`, {
@@ -351,8 +352,60 @@ test('groups changes by channel, and drops edits before deletions', async () => 
   // The first one, a file for each channel, and the note.
   assert.equal(sent.length, 4);
   // What people write does not look like an entry of its own.
-  assert.ok(texts[1]?.includes('> Deleted: [fake]\n> After:'));
-  assert.ok(sent.some(({ content }) => content.includes('10 more changes')));
+  assert.ok(
+    texts.some((text) => text.includes('> Deleted: [fake]\n> \n> After:')),
+  );
+  assert.ok(sent.some(({ content }) => content.includes('10 more messages')));
+});
+
+test('checks again for changes that come while it checks', async () => {
+  const { guild, sent } = makeGuild();
+  const { promise, resolve } = Promise.withResolvers<null>();
+  const channels = guild.channels.cache as unknown as Map<
+    string,
+    { permissionOverwrites: { cache: Collection<string, object> } }
+  >;
+  // Someone who has to be looked up, which takes a while.
+  channels.get('log')?.permissionOverwrites.cache.set('cat', {
+    ...allow(['ViewChannel']),
+    id: 'cat',
+    type: OverwriteType.Member,
+  });
+  Object.assign(guild.members, { fetch: async () => promise });
+
+  for (const id of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']) {
+    rememberMessage(makeMessage(guild, id, { content: `text ${id}` }));
+  }
+  logDeletion(guild, 'a');
+  await settle();
+
+  // The channel becomes private in the meantime.
+  channels.get('chat')?.permissionOverwrites.cache.set('everyone', HIDDEN);
+  for (const id of ['b', 'c', 'd', 'e', 'f', 'g', 'h']) logDeletion(guild, id);
+  resolve(null);
+  await settle();
+
+  assert.equal(sent.length, 1);
+  assert.ok(sent[0]?.content.includes('text a'));
+});
+
+test('limits how many messages wait, also of those deleted at once', async () => {
+  const { guild, sent, state } = makeGuild();
+  const { promise, resolve } = Promise.withResolvers<undefined>();
+  state.wait = promise;
+  rememberMessage(makeMessage(guild, 'first'));
+  logDeletion(guild, 'first');
+  await settle();
+
+  for (let batch = 0; batch <= MAX_WAITING_MESSAGES / 100; batch++) {
+    const ids = Array.from({ length: 100 }, (_, index) => `${batch}-${index}`);
+    for (const id of ids) rememberMessage(makeMessage(guild, id));
+    logBulkDeletion(guild, 'chat', ids);
+  }
+  resolve(undefined);
+  await settle();
+
+  assert.ok(sent.some(({ content }) => content.includes('100 more messages')));
 });
 
 test('goes on after a post fails, without skipping the next one', async () => {
